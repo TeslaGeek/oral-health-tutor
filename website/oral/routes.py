@@ -710,6 +710,7 @@ def tts(session_id: int):
             logger.warning("Patient speech failed model=%s error_type=%s", TTS_MODEL, type(exc).__name__)
             yield '{"status":"unavailable"}\n'
         else:
+            logger.info("Patient speech completed model=%s characters=%s", TTS_MODEL, len(text))
             yield '{"status":"complete"}\n'
 
     return Response(

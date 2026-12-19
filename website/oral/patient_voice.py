@@ -20,7 +20,8 @@ def stream_patient_audio(text: str):
         raise RuntimeError("Patient speech has no provider configuration")
 
     deadline = monotonic() + TTS_TIMEOUT_SECONDS
-    url = f"{TTS_URL}?model_id={TTS_MODEL}&output_format=pcm_22050&language_code=en"
+    # Keep spoken patient replies out of the provider's request history.
+    url = f"{TTS_URL}?model_id={TTS_MODEL}&output_format=pcm_22050&language_code=en&enable_logging=false"
     with connect(url, additional_headers={"xi-api-key": key}, open_timeout=5, close_timeout=0.1) as socket:
         socket.send(json.dumps({"voices": [voice_id], "voice_settings": TTS_SETTINGS}))
         socket.send(json.dumps({"inputs": [{"text": text, "voice_id": voice_id}]}))

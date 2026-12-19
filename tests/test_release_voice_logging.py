@@ -49,6 +49,7 @@ class ReleaseTests(unittest.TestCase):
         frames = [json.loads(line) for line in response.data.splitlines()]
         self.assertEqual(frames, [{"audio": "AAE="}, {"status": "complete"}])
         self.assertIn("model_id=eleven_v4_turbo", connect.call_args.args[0])
+        self.assertIn("enable_logging=false", connect.call_args.args[0])
         calls = [json.loads(call.args[0]) for call in socket.send.call_args_list]
         self.assertEqual(calls, [
             {"voices": ["server-voice"], "voice_settings": patient_voice.TTS_SETTINGS},
@@ -59,6 +60,13 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn(f"characters={len(REPLY)}", logs.output[0])
         self.assertNotIn(REPLY, str(logs.output))
         self.db.close.assert_called_once()
+
+    def test_missing_voice_configuration_reports_fallback_without_opening_a_socket(self):
+        with patch.dict(os.environ, {"ELEVENLABS_API_KEY": "", "ORAL_ELEVENLABS_VOICE_ID": ""}):
+            with patch.object(patient_voice, "connect") as connect:
+                response = self.client.post("/oral/session/1/tts", json={"text": REPLY}, buffered=True)
+        self.assertEqual(json.loads(response.data), {"status": "unavailable"})
+        connect.assert_not_called()
 
     def test_voice_rejects_unrelated_text_before_opening_provider_connection(self):
         with patch.object(patient_voice, "connect") as connect:
