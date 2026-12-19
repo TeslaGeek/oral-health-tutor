@@ -39,7 +39,10 @@ class ReleaseTests(unittest.TestCase):
         socket.__enter__.return_value = socket
         socket.recv.side_effect = ['{"audio":"AAE="}', '{"is_final":true}']
         with patch.object(patient_voice, "connect", return_value=socket) as connect:
-            with patch.dict(os.environ, {"ELEVENLABS_API_KEY": "test-key", "ORAL_ELEVENLABS_VOICE_ID": "server-voice"}):
+            with patch.dict(os.environ, {
+                "ELEVENLABS_API_KEY": "test-key", "ORAL_ELEVENLABS_VOICE_ID": "server-voice",
+                "ORAL_ELEVENLABS_ZERO_RETENTION": "1",
+            }):
                 with self.assertLogs(self.app_logger, "INFO") as logs:
                     response = self.client.post("/oral/session/1/tts", json={
                         "text": REPLY, "model": "browser-model", "voice": "browser-voice",
@@ -60,6 +63,19 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn(f"characters={len(REPLY)}", logs.output[0])
         self.assertNotIn(REPLY, str(logs.output))
         self.db.close.assert_called_once()
+
+    def test_standard_retention_omits_zero_retention_and_uses_isla(self):
+        socket = MagicMock()
+        socket.__enter__.return_value = socket
+        socket.recv.side_effect = ['{"audio":"AAE="}', '{"is_final":true}']
+        with patch.object(patient_voice, "connect", return_value=socket) as connect:
+            with patch.dict(os.environ, {
+                "ELEVENLABS_API_KEY": "test-key", "ORAL_ELEVENLABS_ZERO_RETENTION": "0",
+            }, clear=True):
+                self.assertEqual(list(patient_voice.stream_patient_audio(REPLY)), ["AAE="])
+        self.assertNotIn("enable_logging", connect.call_args.args[0])
+        settings = json.loads(socket.send.call_args_list[0].args[0])
+        self.assertEqual(settings["voices"], ["h8eW5xfRUGVJrZhAFxqK"])
 
     def test_missing_voice_configuration_reports_fallback_without_opening_a_socket(self):
         with patch.dict(os.environ, {"ELEVENLABS_API_KEY": "", "ORAL_ELEVENLABS_VOICE_ID": ""}):
