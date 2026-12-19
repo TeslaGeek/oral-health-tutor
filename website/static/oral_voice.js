@@ -72,6 +72,8 @@
       return;
     }
 
+    chat.prepareAudio();
+
     if (!recognition) {
       recognition = initRecognition();
       if (!recognition) {

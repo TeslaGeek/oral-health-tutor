@@ -23,4 +23,4 @@ python-dotenv==1.0.1
 certifi>=2024.2.2
 redis
 boto3
-
+websockets==15.0.1

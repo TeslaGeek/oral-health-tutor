@@ -5,7 +5,6 @@ import json
 from datetime import datetime
 
 from flask import Blueprint, redirect, render_template, request, url_for, jsonify, session as flask_session, current_app, Response
-from openai import OpenAI
 from sqlalchemy.orm.attributes import flag_modified
 
 from .ai_feedback import (
@@ -16,19 +15,12 @@ from .ai_feedback import (
 )
 from .case_loader import load_case
 from .patient_chat import patient_chat_reply
+from .patient_voice import TTS_MODEL, stream_patient_audio
 from .db import SessionLocal
 from .models import Case, Session, SessionStatus
 from .utils_tests import build_test_results
 
 oral_bp = Blueprint("oral", __name__)
-tts_client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-DEFAULT_TTS_MODEL = os.getenv("ORAL_TTS_MODEL", "gpt-4o-mini-tts")
-DEFAULT_TTS_VOICE = os.getenv("ORAL_TTS_VOICE", "marin")
-DEFAULT_TTS_FORMAT = os.getenv("ORAL_TTS_FORMAT", "mp3")
-DEFAULT_TTS_INSTRUCTIONS = os.getenv(
-    "ORAL_TTS_INSTRUCTIONS",
-    "Scottish female dental patient. Natural Scottish accent only.",
-)
 
 
 def phase1_hash(sess: Session) -> str:
@@ -52,18 +44,6 @@ def phase1_weight(attempt: int) -> float:
     if attempt == 4:
         return 0.6
     return 0.5
-
-
-def _iter_tts_audio_bytes(text: str, *, model: str, voice: str, instructions: str | None = None):
-    with tts_client.audio.speech.with_streaming_response.create(
-        model=model,
-        voice=voice,
-        input=text,
-        instructions=instructions or DEFAULT_TTS_INSTRUCTIONS,
-        response_format=DEFAULT_TTS_FORMAT,
-    ) as response:
-        for chunk in response.iter_bytes():
-            yield chunk
 
 
 def _admin_auth_response():
@@ -221,15 +201,7 @@ def phase1(session_id: int):
                 sess.phase1_completed_at = datetime.utcnow()
             db.commit()
             db.refresh(sess)
-            current_app.logger.info(
-                "PHASE1 SAVED hpc=%r mh=%r exp=%r soc=%r diet=%r prev=%r",
-                sess.hpc_notes,
-                sess.medical_history_notes,
-                sess.expectations_notes,
-                sess.social_history_notes,
-                sess.diet_notes,
-                sess.preventive_regime_notes,
-            )
+            current_app.logger.info("Phase 1 saved session_id=%s", session_id)
             if save_only:
                 return jsonify({"ok": True})
             return redirect(url_for("oral.phase2", session_id=session_id))
@@ -412,8 +384,8 @@ def phase3(session_id: int):
                 if overall is not None:
                     sess.overall_score = overall
                 sess.status = SessionStatus.MARKED
-            except Exception:
-                current_app.logger.exception("Error generating AI feedback during Phase 3 submit")
+            except Exception as exc:
+                current_app.logger.warning("Final feedback on submit failed error_type=%s", type(exc).__name__)
                 sess.status = SessionStatus.SUBMITTED
 
             db.commit()
@@ -493,11 +465,11 @@ def generate_feedback(session_id: int):
 
             html = render_template("oral/_feedback_block.html", session=sess)
             return jsonify({"ok": True, "status": "marked", "feedback_html": html}), 200
-        except Exception as e:
-            current_app.logger.exception("Error generating AI feedback")
+        except Exception as exc:
+            current_app.logger.warning("Final feedback failed error_type=%s", type(exc).__name__)
             sess.status = SessionStatus.SUBMITTED
             db.commit()
-            return jsonify({"ok": False, "error": str(e)}), 500
+            return jsonify({"ok": False, "error": "Feedback is temporarily unavailable. Please try again."}), 500
     finally:
         db.close()
 
@@ -554,15 +526,6 @@ def phase_feedback(session_id: int, phase: int):
             def _text_len(val):
                 return len(val.strip()) if isinstance(val, str) else 0
 
-            current_app.logger.info(
-                "PHASE_FEEDBACK READ hpc=%r mh=%r exp=%r soc=%r diet=%r prev=%r",
-                sess.hpc_notes,
-                sess.medical_history_notes,
-                sess.expectations_notes,
-                sess.social_history_notes,
-                sess.diet_notes,
-                sess.preventive_regime_notes,
-            )
             current_app.logger.info(
                 "Phase feedback request phase=%s scope=%s force=%s lens=%s",
                 phase,
@@ -673,9 +636,9 @@ def phase_feedback(session_id: int, phase: int):
                 score_key=score_key,
             )
             return jsonify({"ok": True, "feedback_html": html}), 200
-        except Exception as e:
-            current_app.logger.exception("Error generating phase feedback")
-            return jsonify({"ok": False, "error": str(e)}), 500
+        except Exception as exc:
+            current_app.logger.warning("Phase feedback failed phase=%s error_type=%s", phase, type(exc).__name__)
+            return jsonify({"ok": False, "error": "Feedback is temporarily unavailable. Please try again."}), 500
     finally:
         db.close()
 
@@ -718,44 +681,42 @@ def preview_tests(session_id: int):
 
 @oral_bp.route("/session/<int:session_id>/tts", methods=["POST"])
 def tts(session_id: int):
+    payload = request.get_json(silent=True)
+    text = payload.get("text") if isinstance(payload, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        return jsonify({"ok": False, "error": "No text"}), 400
+
     db = SessionLocal()
     try:
         sess = db.query(Session).get(session_id)
         if not sess:
             return jsonify({"ok": False, "error": "Session not found"}), 404
+        messages = sess.chat_log or []
+        latest_reply = messages[-1] if messages else {}
+        if latest_reply.get("role") != "assistant" or latest_reply.get("content") != text:
+            return jsonify({"ok": False, "error": "Patient reply unavailable"}), 409
     finally:
         db.close()
 
-    payload = request.get_json(silent=True) or {}
-    text = (payload.get("text") or "").strip()
-    if not text:
-        return jsonify({"ok": False, "error": "No text"}), 400
-    if len(text) > 1200:
-        text = text[:1200] + "..."
+    text = text[:1200]
+    logger = current_app.logger
+    logger.info("Patient speech requested model=%s characters=%s", TTS_MODEL, len(text))
 
-    model = payload.get("model") or DEFAULT_TTS_MODEL
-    voice = payload.get("voice") or DEFAULT_TTS_VOICE
-    instructions = (payload.get("instructions") or "").strip()
-    if not instructions:
-        instructions = DEFAULT_TTS_INSTRUCTIONS
+    def events():
+        try:
+            for audio in stream_patient_audio(text):
+                yield json.dumps({"audio": audio}) + "\n"
+        except Exception as exc:
+            logger.warning("Patient speech failed model=%s error_type=%s", TTS_MODEL, type(exc).__name__)
+            yield '{"status":"unavailable"}\n'
+        else:
+            yield '{"status":"complete"}\n'
 
-    try:
-        current_app.logger.warning(
-            "TTS called model=%s voice=%s format=%s text_len=%s instr_len=%s",
-            model,
-            voice,
-            DEFAULT_TTS_FORMAT,
-            len(text),
-            len(instructions),
-        )
-        return Response(
-            _iter_tts_audio_bytes(text, model=model, voice=voice, instructions=instructions),
-            mimetype="audio/mpeg",
-            headers={"Cache-Control": "no-store"},
-        )
-    except Exception:
-        current_app.logger.exception("TTS failed")
-        return jsonify({"ok": False, "error": "TTS failed"}), 502
+    return Response(
+        events(),
+        mimetype="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 @oral_bp.route("/session/<int:session_id>/chat", methods=["POST"])
@@ -798,7 +759,11 @@ def chat(session_id: int):
         })
 
         # Call OpenAI-backed patient chat
-        reply = patient_chat_reply(case_payload, chat_log, phase, user_msg)
+        try:
+            reply = patient_chat_reply(case_payload, chat_log, phase, user_msg)
+        except Exception as exc:
+            current_app.logger.warning("Patient chat failed phase=%s error_type=%s", phase, type(exc).__name__)
+            return jsonify({"ok": False, "error": "Patient chat is temporarily unavailable. Please try again."}), 502
 
         chat_log.append({
             "role": "assistant",

@@ -36,7 +36,7 @@ if ssl_required or True:  # DO requires TLS; enforce with CA bundle.
         "check_hostname": False,
     }
 
-engine = create_engine(url, echo=False, pool_pre_ping=True, connect_args=connect_args)
+engine = create_engine(url, echo=False, pool_pre_ping=True, hide_parameters=True, connect_args=connect_args)
 SessionLocal = sessionmaker(bind=engine)
 
 

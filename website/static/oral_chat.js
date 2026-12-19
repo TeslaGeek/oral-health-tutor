@@ -17,7 +17,23 @@
     return el ? el.getAttribute('content') : '';
   }
 
-  let currentAudio = null;
+  let audioContext;
+  const audioSources = new Set();
+
+  function prepareAudio() {
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      audioContext ||= new AudioContext();
+      if (audioContext.state === "suspended") audioContext.resume().catch(() => {});
+    } catch {
+      // Voice can still submit a question and show the reply as text.
+    }
+  }
+
+  function stopPatientAudio() {
+    for (const source of audioSources) source.stop();
+    audioSources.clear();
+  }
 
   function isVoiceModeEnabled() {
     return (window.ORAL_INPUT_MODE || "text") === "voice";
@@ -25,30 +41,7 @@
 
   async function playPatientAudio(text) {
     const endpoint = cfg.ttsEndpoint || window.ORAL_TTS_ENDPOINT;
-    if (!endpoint) return;
-
-    try {
-      if (currentAudio) {
-        currentAudio.pause();
-        currentAudio.src = "";
-        currentAudio = null;
-      }
-    } catch (e) {}
-
-    const payload = {
-      text,
-      voice: cfg.ttsVoice || window.ORAL_TTS_VOICE || "marin",
-    };
-    if (cfg.ttsModel || window.ORAL_TTS_MODEL) {
-      payload.model = cfg.ttsModel || window.ORAL_TTS_MODEL;
-    }
-    if (cfg.ttsInstructions || window.ORAL_TTS_INSTRUCTIONS) {
-      payload.instructions = cfg.ttsInstructions || window.ORAL_TTS_INSTRUCTIONS;
-    }
-
-    console.log("TTS -> endpoint:", endpoint);
-    console.log("TTS -> payload:", payload);
-    console.log("TTS -> mode enabled:", isVoiceModeEnabled());
+    if (!endpoint || audioContext?.state !== "running") throw new Error("Audio unavailable");
 
     const resp = await fetch(endpoint, {
       method: "POST",
@@ -57,33 +50,62 @@
         "X-CSRFToken": getCsrfToken(),
         "X-CSRF-Token": getCsrfToken(),
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ text }),
     });
 
-    if (!resp.ok) {
-      console.warn("TTS request failed", resp.status);
-      return;
-    }
-
-    const blob = await resp.blob();
-    const url = URL.createObjectURL(blob);
-
-    const audio = new Audio(url);
-    currentAudio = audio;
-    audio.onended = () => {
-      URL.revokeObjectURL(url);
-      if (currentAudio === audio) currentAudio = null;
-    };
-    audio.onerror = () => {
-      URL.revokeObjectURL(url);
-      if (currentAudio === audio) currentAudio = null;
-    };
-
+    if (!resp.ok || !resp.body) throw new Error("Audio unavailable");
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = "";
+    let startAt = 0;
     try {
-      await audio.play();
-    } catch (e) {
-      console.warn("Autoplay blocked (user gesture required).");
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error("Audio stream ended before completion");
+        pending += decoder.decode(value, { stream: true });
+
+        const lines = pending.split("\n");
+        pending = lines.pop();
+        for (const line of lines) {
+          const frame = JSON.parse(line);
+          if (frame.status === "complete" && startAt) return;
+          if (!frame.audio) throw new Error("Audio unavailable");
+
+          const bytes = Uint8Array.from(atob(frame.audio), (byte) => byte.charCodeAt(0));
+          const pcm = new DataView(bytes.buffer);
+          const buffer = audioContext.createBuffer(1, bytes.length / 2, 22050);
+          const samples = buffer.getChannelData(0);
+          for (let i = 0; i < samples.length; i++) {
+            samples[i] = pcm.getInt16(i * 2, true) / 32768;
+          }
+
+          const source = audioContext.createBufferSource();
+          source.buffer = buffer;
+          source.connect(audioContext.destination);
+          source.onended = () => {
+            audioSources.delete(source);
+            source.disconnect();
+          };
+          startAt = Math.max(startAt, audioContext.currentTime);
+          source.start(startAt);
+          startAt += buffer.duration;
+          audioSources.add(source);
+        }
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
     }
+  }
+
+  function showAudioNotice(reply) {
+    if (!reply) return;
+    const notice = document.createElement("div");
+    notice.className = "small text-muted";
+    notice.setAttribute("role", "status");
+    notice.textContent = "Audio is unavailable. You can read the patient’s reply above.";
+    reply.appendChild(notice);
+    const log = getLogEl();
+    log.scrollTop = log.scrollHeight;
   }
 
   function getLogEl() {
@@ -112,6 +134,7 @@
     div.appendChild(span);
     log.appendChild(div);
     log.scrollTop = log.scrollHeight;
+    return div;
   }
 
   function setTyping(show) {
@@ -155,6 +178,7 @@
     const sendBtn = document.getElementById("chat-send");
     const micBtn = document.getElementById("voice-btn");
 
+    stopPatientAudio();
     appendChat("user", message, { source: (opts && opts.source) || "text" });
 
     if (sendBtn) sendBtn.disabled = true;
@@ -164,11 +188,14 @@
     try {
       const data = await postChatMessage(message, opts);
       if (data.ok) {
-        appendChat("assistant", data.reply, { source: "assistant" });
+        const reply = appendChat("assistant", data.reply, { source: "assistant" });
         if (isVoiceModeEnabled()) {
           try {
             await playPatientAudio(data.reply);
-          } catch (e) {}
+          } catch {
+            stopPatientAudio();
+            showAudioNotice(reply);
+          }
         }
       } else {
         appendChat("assistant", "Sorry — something went wrong: " + (data.error || "unknown error"));
@@ -199,6 +226,7 @@
   // Expose a small API for voice to reuse
   window.OralChat = {
     appendChat,
+    prepareAudio,
     setTyping,
     postChatMessage,
     send,
