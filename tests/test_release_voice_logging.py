@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from types import SimpleNamespace
 import unittest
@@ -7,7 +8,7 @@ from unittest.mock import MagicMock, patch
 # Suppress the legacy import-time database inspection. All route DB calls are mocked.
 with patch.dict(os.environ, {"DENTAL_DB_URL": "sqlite://", "OPENAI_API_KEY": "test-key"}):
     with patch("sqlalchemy.create_engine", return_value=MagicMock()), patch("dotenv.load_dotenv"):
-        from oral_app import OralApp
+        from oral_app import OralApp, create_app
         from website.oral import ai_feedback, patient_voice, routes
         from website.oral.models import Case, Session
 
@@ -21,6 +22,7 @@ class ReleaseTests(unittest.TestCase):
     def setUp(self):
         app = OralApp(__name__)
         app.register_blueprint(routes.oral_bp, url_prefix="/oral")
+        app.config["SECRET_KEY"] = "synthetic-test-secret"
         self.client = app.test_client()
         self.session = Session(id=1, case_id=1, hpc_notes=NOTE, feedback_json={},
                                section_scores_json={}, chat_log=[{"role": "assistant", "content": REPLY}])
@@ -116,6 +118,17 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("Phase feedback request phase=1", str(logs.output))
         self.assertNotIn(NOTE, str(logs.output))
         self.assertNotIn(OUTPUT, str(logs.output))
+
+    def test_successful_chat_is_visible_as_metadata(self):
+        self.assertTrue(create_app().logger.isEnabledFor(logging.INFO))
+        with patch.object(routes, "patient_chat_reply", return_value=REPLY):
+            with self.assertLogs(self.app_logger, "INFO") as logs:
+                response = self.client.post("/oral/session/1/chat", json={"message": NOTE})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["reply"], REPLY)
+        self.assertIn("Patient chat completed phase=1", str(logs.output))
+        self.assertNotIn(NOTE, str(logs.output))
+        self.assertNotIn(REPLY, str(logs.output))
 
     def test_failed_phase_and_chat_do_not_disclose_exception(self):
         failure = RuntimeError(f"{NOTE} {OUTPUT}")

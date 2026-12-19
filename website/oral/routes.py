@@ -781,6 +781,7 @@ def chat(session_id: int):
         if legacy_key in flask_session:
             flask_session.pop(legacy_key, None)
 
+        current_app.logger.info("Patient chat completed phase=%s", phase)
         return jsonify({"ok": True, "reply": reply})
     finally:
         db.close()

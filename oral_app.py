@@ -26,6 +26,7 @@ def create_app():
         static_folder="website/static",
         template_folder="website/templates",
     )
+    app.logger.setLevel(logging.INFO)
     secret = os.getenv("FLASK_SECRET_KEY") or os.getenv("SECRET_KEY")
     if not secret:
         # Fallback for local dev; set FLASK_SECRET_KEY in .env for stability.
