@@ -1,0 +1,36 @@
+name: Model lifecycle
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '47 8 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify checker behaviour
+        run: python -m unittest discover -s tests -p test_model_lifecycle.py
+      - name: Check registered models and shutdown dates
+        shell: bash
+        run: |
+          set +e
+          python ops/model_lifecycle.py --verify-source --fail-level cutover --format markdown > lifecycle.md 2>&1
+          result=$?
+          set -e
+          cat lifecycle.md >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$result" == "1" ]]; then
+            echo "::warning::Model lifecycle reported a warning. See the job summary."
+          elif [[ "$result" != "0" ]]; then
+            exit "$result"
+          fi
