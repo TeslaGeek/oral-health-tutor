@@ -2,7 +2,6 @@ import os
 import json
 import re
 import logging
-import logging
 from openai import OpenAI
 
 API_KEY = os.getenv("OPENAI_API_KEY")
@@ -1385,14 +1384,11 @@ def generate_feedback_for_session_phase(
                     continue
 
         if not parsed_marks:
-            logger.exception(
-                "Strict Phase 1 marking failed; falling back to narrative scorer.",
-                exc_info=last_err,
-            )
+            logger.warning("Strict Phase 1 marking returned no marks error_type=%s", type(last_err).__name__)
             if os.getenv("ORAL_STRICT_PHASE1_RAISE", "0") == "1":
                 raise
 
-        logger.info("STRICT PHASE1 keys: %s", list(parsed_marks.keys())[:10])
+        logger.info("Strict Phase 1 criterion count=%s", len(parsed_marks))
 
         # Validate + clamp + enforce evidence-in-student-notes
         marks_norm = {}
@@ -1646,12 +1642,9 @@ Return ONLY JSON in this schema:
         raw = _extract_content(resp)
         parsed = json.loads(raw)
     except Exception as e:
-        logger.exception(
-            "AI phase feedback failed. phase=%s scope=%s model=%r raw_preview=%r",
-            phase,
-            scope,
-            PREFERRED_MODEL,
-            (raw[:500] if isinstance(raw, str) else raw),
+        logger.warning(
+            "Phase feedback provider response failed phase=%s scope=%s error_type=%s",
+            phase, scope, type(e).__name__,
         )
         schema_hint = """{
   "feedback": {
@@ -1975,14 +1968,14 @@ def generate_feedback_for_session(session, case_payload: dict | None = None) -> 
                     response = _try_json_call(model, max_tokens, prompt_text)
                     raw_json = _extract_content(response)
                     finish = response.choices[0].finish_reason
-                    attempted.append((model, max_tokens, finish))
+                    attempted.append((max_tokens, finish if finish in {"stop", "length", "content_filter"} else "other"))
                     if finish == "length":
                         raw_json = ""
                         continue
                     if raw_json:
                         break
                 except Exception as e:
-                    attempted.append((model, max_tokens, f"error:{e}"))
+                    attempted.append((max_tokens, type(e).__name__))
                     continue
             if raw_json:
                 break
@@ -2025,24 +2018,19 @@ def generate_feedback_for_session(session, case_payload: dict | None = None) -> 
   }
 }"""
 
-    parsed_feedback, raw_feedback = _call_json_with_repair(
+    parsed_feedback, _ = _call_json_with_repair(
         feedback_prompt,
         (2200, 1800, 1400),
         feedback_schema,
     )
-    parsed_scores, raw_scores = _call_json_with_repair(
+    parsed_scores, _ = _call_json_with_repair(
         scores_prompt,
         (300, 200, 150),
         scores_schema,
     )
 
     if not parsed_feedback and not parsed_scores:
-        logger.warning(
-            "AI feedback generation failed; using fallback. attempts=%s feedback=%r scores=%r",
-            attempted,
-            (raw_feedback or "")[:500],
-            (raw_scores or "")[:500],
-        )
+        logger.warning("Final feedback provider responses failed attempts=%s", attempted)
         feedback = _fallback_feedback(
             "Feedback could not be generated due to a formatting error. Please retry."
         )
