@@ -1,5 +1,5 @@
 {% macro render_section(title, key) %}
-  {% set section = (session.feedback_json.get(key) if session.feedback_json else none) %}
+  {% set section = (session.feedback_json.get(key) if session.feedback_json else none) | oral_student_feedback(session) %}
   {% set score = (session.section_scores_json.get(key) if session.section_scores_json else none) %}
 
   <div class="mb-4">
@@ -110,7 +110,11 @@
   <div class="mb-3">
     <h3 class="h5">Overall summary</h3>
     <p>
-      {{ session.feedback_json.get("overall_summary") if session.feedback_json.get("overall_summary") else "No overall summary." }}
+      {% if session.feedback_json.get("_student_safe_version") == 2 %}
+        {{ session.feedback_json.get("overall_summary") or "No overall summary." }}
+      {% else %}
+        Review the feedback alongside your own written notes.
+      {% endif %}
     </p>
   </div>
 {% endif %}

@@ -24,6 +24,10 @@
     {
       "path": "website/oral/patient_voice.py",
       "pattern": "[\"'](?P<model>(?:gpt-|whisper-|tts-|text-embedding-|omni-moderation-|eleven_|o[134](?:-|(?=[\"'])))[a-z0-9_.-]*)[\"']"
+    },
+    {
+      "path": "website/oral/ai_text.py",
+      "pattern": "[\"'](?P<model>(?:gpt-|whisper-|tts-|text-embedding-|omni-moderation-|eleven_|o[134](?:-|(?=[\"'])))[a-z0-9_.-]*)[\"']"
     }
   ],
   "models": [
@@ -39,10 +43,10 @@
       "announced_on": "2026-10-14",
       "shutdown_on": "2027-01-14",
       "recommended_replacements": [
-        "gpt-6.1-terra",
+        "gpt-5.1",
         "gpt-6.1-sol"
       ],
-      "migration_stage": "replacement_selected",
+      "migration_stage": "integrated",
       "milestones": {
         "decision_by": "2026-12-19",
         "integration_by": "2027-01-08",
@@ -108,10 +112,10 @@
       "announced_on": "2026-10-14",
       "shutdown_on": "2027-01-14",
       "recommended_replacements": [
-        "gpt-6.1-terra",
+        "gpt-5.1",
         "gpt-6.1-sol"
       ],
-      "migration_stage": "replacement_selected",
+      "migration_stage": "integrated",
       "milestones": {
         "decision_by": "2026-12-19",
         "integration_by": "2027-01-08",
@@ -506,6 +510,50 @@
       "recommended_replacements": [],
       "migration_stage": "monitoring",
       "milestones": {},
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-5.1",
+      "purpose": "January text and numerical marking model or snapshot",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-10-01",
+      "shutdown_on": "2027-04-01",
+      "recommended_replacements": [
+        "gpt-6.2-sol"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2027-02-19",
+        "integration_by": "2027-02-26",
+        "cutover_by": "2027-03-02"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-5.1-2025-11-13",
+      "purpose": "January text and numerical marking model or snapshot",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-10-01",
+      "shutdown_on": "2027-04-01",
+      "recommended_replacements": [
+        "gpt-6.2-sol"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2027-02-19",
+        "integration_by": "2027-02-26",
+        "cutover_by": "2027-03-02"
+      },
       "active_checks": []
     }
   ]

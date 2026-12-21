@@ -3,8 +3,9 @@ import re
 
 from openai import OpenAI
 
+from .ai_text import CHAT_MODEL
+
 client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-CHAT_MODEL = os.getenv("OPENAI_CHAT_MODEL", os.getenv("OPENAI_MODEL", "gpt-4o-mini"))
 PATIENT_TONE = os.getenv("ORAL_PATIENT_TONE", "a Scottish female patient in her late 30s")
 PATIENT_PRONUNCIATION = os.getenv("ORAL_PATIENT_PRONUNCIATION", "Scottish")
 

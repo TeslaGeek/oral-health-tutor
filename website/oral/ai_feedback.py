@@ -2,7 +2,11 @@ import os
 import json
 import re
 import logging
+import math
 from openai import OpenAI
+
+from .ai_text import FALLBACK_MODEL, SCORING_MODEL, marking_json, marking_request
+from .feedback_display import FEEDBACK_TOPICS, safe_feedback
 
 API_KEY = os.getenv("OPENAI_API_KEY")
 # Fail fast if calls hang — override via OPENAI_TIMEOUT_SECONDS if needed
@@ -14,9 +18,8 @@ client = OpenAI(
     max_retries=0,
 ) if API_KEY else None
 
-# Prefer a reliable JSON-capable model; allow override via env.
-PREFERRED_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 logger = logging.getLogger(__name__)
+SECTIONS = ("history_and_information", "investigations_and_diagnosis", "planning_and_consent")
 
 
 def build_feedback_prompt(session_data: dict) -> str:
@@ -929,42 +932,39 @@ def _build_phase1_marking_prompt(payload: dict, keys_subset: list[str] | None = 
     return system_prompt, user_content
 
 
-def _call_openai_json(system_prompt: str, user_content: str, max_tokens: int = 900) -> dict:
-    kwargs = {
-        "model": PREFERRED_MODEL,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_content},
-        ],
-        "temperature": 0.0,
-        "response_format": {"type": "json_object"},
-        "max_completion_tokens": max_tokens,
-    }
-    try:
-        try:
-            resp = client.with_options(timeout=60).chat.completions.create(**kwargs)
-        except AttributeError:
-            resp = client.chat.completions.create(**kwargs, timeout=60)
-    except TypeError:
-        # Older SDKs may require max_tokens instead of max_completion_tokens.
-        kwargs.pop("max_completion_tokens", None)
-        kwargs["max_tokens"] = max_tokens
-        try:
-            resp = client.with_options(timeout=60).chat.completions.create(**kwargs)
-        except AttributeError:
-            resp = client.chat.completions.create(**kwargs, timeout=60)
-    msg = resp.choices[0].message
-    content = msg.content
-    if isinstance(content, list):
-        if content and hasattr(content[0], "text"):
-            raw = content[0].text or ""
-        elif content and isinstance(content[0], dict) and "text" in content[0]:
-            raw = content[0]["text"] or ""
-        else:
-            raw = ""
-    else:
-        raw = content or ""
-    return json.loads(raw) if raw else {}
+def _phase1_marks(payload, keys):
+    if isinstance(payload, dict):
+        for wrapper in ("marks", "results", "criteria", "data"):
+            if isinstance(payload.get(wrapper), dict):
+                payload = payload[wrapper]
+                break
+        if all(
+            isinstance(payload.get(key), dict)
+            and payload[key].get("status") in ("accurate", "partial", "missing")
+            and isinstance(payload[key].get("evidence"), str)
+            for key in keys
+        ):
+            return {key: payload[key] for key in keys}
+    raise ValueError("Incomplete Phase 1 criteria")
+
+
+def _feedback_sections(payload, keys):
+    feedback = payload.get("feedback") if isinstance(payload, dict) else None
+    if not isinstance(feedback, dict):
+        raise ValueError("Missing feedback")
+    sections = [feedback.get(key) for key in keys] if keys else [feedback]
+    for section in sections:
+        if not isinstance(section, dict) or any(
+            not isinstance(section.get(category), list)
+            or any(not isinstance(item, dict) for item in section[category])
+            for category in ("strengths", "gaps", "unsafe_or_concerning")
+        ):
+            raise ValueError("Invalid feedback section")
+    return feedback
+
+
+def _valid_score(value):
+    return type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 10
 
 
 def _bucketize_marks(marks_norm: dict, order: list[str] | None = None) -> tuple[list, list, list]:
@@ -1190,6 +1190,7 @@ def _compute_score_0_to_10(total_marks: float, max_total: float) -> float:
     return round(10.0 * float(total_marks) / float(max_total), 1)
 
 
+@marking_request
 def generate_feedback_for_session_phase(
     session,
     phase: int,
@@ -1346,47 +1347,18 @@ def generate_feedback_for_session_phase(
 
     # --- NEW: strict criterion-level marking for Phase 1 ---
     if phase == 1 and os.getenv("ORAL_STRICT_PHASE1", "1") == "1":
-        if not client:
-            return (
-                {
-                    "strengths": [],
-                    "gaps": [
-                        {
-                            "comment": "AI feedback unavailable (missing API key).",
-                            "expected": "",
-                            "evidence": "",
-                        }
-                    ],
-                    "unsafe_or_concerning": [],
-                    "summary": "AI feedback unavailable.",
-                },
-                {"score": 0},
-            )
         student_text = _all_student_text(payload)
-
         parsed_marks = {}
-        last_err = None
-        for group_name, keys_subset in PHASE1_GROUPS.items():
-            system_prompt, user_content = _build_phase1_marking_prompt(payload, keys_subset)
-            for max_tokens in (1400, 900):
-                try:
-                    part = _call_openai_json(system_prompt, user_content, max_tokens=max_tokens)
-                    if isinstance(part, dict):
-                        for wrapper in ("marks", "results", "criteria", "data"):
-                            if wrapper in part and isinstance(part[wrapper], dict):
-                                part = part[wrapper]
-                                break
-                        if isinstance(part, dict):
-                            parsed_marks.update(part)
-                    break
-                except Exception as exc:
-                    last_err = exc
-                    continue
-
-        if not parsed_marks:
-            logger.warning("Strict Phase 1 marking returned no marks error_type=%s", type(last_err).__name__)
-            if os.getenv("ORAL_STRICT_PHASE1_RAISE", "0") == "1":
-                raise
+        for keys in PHASE1_GROUPS.values():
+            system_prompt, user_content = _build_phase1_marking_prompt(payload, keys)
+            messages = [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_content},
+            ]
+            parsed_marks.update(marking_json(
+                client, messages, (SCORING_MODEL,), (1400, 900),
+                lambda response: _phase1_marks(response, keys), temperature=0.0,
+            ))
 
         logger.info("Strict Phase 1 criterion count=%s", len(parsed_marks))
 
@@ -1451,7 +1423,7 @@ def generate_feedback_for_session_phase(
             if not (isinstance(val, str) and len(val.strip()) >= 5):
                 core_sections_empty_count += 1
         score_val = max(0, min(10, score_val))
-        return output, {
+        return safe_feedback(output, fields, score_val), {
             "score": score_val,
             "score_raw": score_float,
             "missing_essential_count": missing_essential_count,
@@ -1584,86 +1556,17 @@ Return ONLY JSON in this schema:
 }}
 """.strip()
 
-    if not client:
-        return (
-            {
-                "strengths": [],
-                "gaps": [
-                    {
-                        "comment": "AI feedback unavailable (missing API key).",
-                        "expected": "",
-                        "evidence": "",
-                    }
-                ],
-                "unsafe_or_concerning": [],
-                "summary": "AI feedback unavailable.",
-            },
-            {"score": 0},
-        )
+    def validate_phase(response):
+        feedback = _feedback_sections(response, ())
+        score = response.get("score")
+        if not _valid_score(score):
+            raise ValueError("Invalid phase score")
+        return feedback, score
 
-    def _extract_content(resp):
-        msg = resp.choices[0].message
-        content = msg.content
-        if isinstance(content, list):
-            if content and hasattr(content[0], "text"):
-                return content[0].text or ""
-            if content and isinstance(content[0], dict) and "text" in content[0]:
-                return content[0]["text"] or ""
-            return ""
-        return content or ""
-
-    def _repair_json(raw_text: str, schema_hint: str):
-        repair_prompt = (
-            "You are a JSON repair utility.\n"
-            "Fix ONLY syntax/quoting/brackets/commas so the JSON becomes valid.\n"
-            "Do NOT add new content beyond what is already present.\n"
-            "Return ONLY valid JSON matching this schema:\n"
-            f"{schema_hint}\n\n"
-            "Invalid JSON:\n"
-            f"{raw_text}"
-        )
-        return client.chat.completions.create(
-            model=PREFERRED_MODEL,
-            messages=[{"role": "user", "content": repair_prompt}],
-            max_completion_tokens=500,
-            temperature=0.0,
-            response_format={"type": "json_object"},
-        )
-
-    raw = ""
-    try:
-        resp = client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.2,
-            response_format={"type": "json_object"},
-            max_completion_tokens=900,
-        )
-        raw = _extract_content(resp)
-        parsed = json.loads(raw)
-    except Exception as e:
-        logger.warning(
-            "Phase feedback provider response failed phase=%s scope=%s error_type=%s",
-            phase, scope, type(e).__name__,
-        )
-        schema_hint = """{
-  "feedback": {
-    "strengths": [],
-    "gaps": [],
-    "unsafe_or_concerning": [],
-    "summary": ""
-  },
-  "score": 0
-}"""
-        try:
-            repair_resp = _repair_json(raw, schema_hint)
-            repaired = _extract_content(repair_resp)
-            parsed = json.loads(repaired) if repaired else {}
-        except Exception:
-            parsed = {}
-
-    fb = parsed.get("feedback") if isinstance(parsed, dict) else {}
-    score = parsed.get("score", 0) if isinstance(parsed, dict) else 0
+    fb, score = marking_json(
+        client, [{"role": "user", "content": prompt}],
+        (SCORING_MODEL, FALLBACK_MODEL), (900,), validate_phase,
+    )
 
     output = {
         "strengths": fb.get("strengths") if isinstance(fb.get("strengths"), list) else [],
@@ -1678,20 +1581,6 @@ Return ONLY JSON in this schema:
         if isinstance(item, dict):
             return {k: item.get(k, "") for k in keys}
         return {k: "" for k in keys}
-
-    def _prune_list(items, student_text, allow_empty_evidence=False):
-        cleaned = []
-        for it in items or []:
-            it = _ensure_item_dict(it, ("comment", "evidence", "expected"))
-            evidence = (it.get("evidence") or "").strip()[:240]
-            if allow_empty_evidence:
-                it["evidence"] = evidence
-                cleaned.append(it)
-            else:
-                if _evidence_present(evidence, student_text):
-                    it["evidence"] = evidence
-                    cleaned.append(it)
-        return cleaned
 
     student_text = _all_student_text(payload)
     strengths_clean = []
@@ -1748,9 +1637,10 @@ Return ONLY JSON in this schema:
             )
             score_val = min(score_val, 4)
     score_val = max(0, min(10, score_val))
-    return output, {"score": score_val}
+    return safe_feedback(output, fields, score_val), {"score": score_val}
 
 
+@marking_request
 def generate_feedback_for_session(session, case_payload: dict | None = None) -> tuple[dict, dict, float]:
     """
     Call GPT-5 to generate feedback for a given Session object.
@@ -1822,34 +1712,6 @@ def generate_feedback_for_session(session, case_payload: dict | None = None) -> 
         _has_text(v) for k, v in data.items() if k != "selected_tests"
     ) or bool(data.get("selected_tests"))
 
-    # If no API key, bail out gracefully instead of hanging the worker
-    if not client:
-        fallback_feedback = {
-            "history_and_information": {
-                "strengths": [],
-                "gaps": [],
-                "unsafe_or_concerning": [],
-            },
-            "investigations_and_diagnosis": {
-                "strengths": [],
-                "gaps": [],
-                "unsafe_or_concerning": [],
-            },
-            "planning_and_consent": {
-                "strengths": [],
-                "gaps": [],
-                "unsafe_or_concerning": [],
-            },
-            "overall_summary": "AI feedback unavailable (missing API key).",
-        }
-        fallback_scores = {
-            "history_and_information": 0,
-            "investigations_and_diagnosis": 0,
-            "planning_and_consent": 0,
-            "overall": 0,
-        }
-        return fallback_feedback, fallback_scores, 0.0
-
     # If nothing was provided, short-circuit with zero scores.
     if not any_content:
         zero_feedback = {
@@ -1894,214 +1756,33 @@ def generate_feedback_for_session(session, case_payload: dict | None = None) -> 
             "planning_and_consent": 0,
             "overall": 0,
         }
+        for key in SECTIONS:
+            zero_feedback[key] = safe_feedback(zero_feedback[key], data, 0)
         return zero_feedback, zero_scores, 0.0
 
-    feedback_prompt = build_feedback_prompt(data)
-    scores_prompt = build_scores_prompt(data)
+    # Final grades use only GPT-5.1. Retry the original scoring request and
+    # leave the submission pending if it cannot be scored.
+    def validate_scores(response):
+        scores = response.get("scores") if isinstance(response, dict) else None
+        if not isinstance(scores, dict) or any(not _valid_score(scores.get(key)) for key in SECTIONS):
+            raise ValueError("Missing or invalid final section scores")
+        return {key: scores[key] for key in SECTIONS}
 
-    def _try_json_call(model: str, max_tokens: int, prompt_text: str):
-        return client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt_text}],
-            max_completion_tokens=max_tokens,
-            temperature=0.2,
-            response_format={"type": "json_object"},
-        )
-
-    def _extract_content(resp):
-        msg = resp.choices[0].message
-        content = msg.content
-        if isinstance(content, list):
-            if content and hasattr(content[0], "text"):
-                return content[0].text or ""
-            if content and isinstance(content[0], dict) and "text" in content[0]:
-                return content[0]["text"] or ""
-            return ""
-        return content or ""
-
-    attempted = []
-
-    def _repair_json(raw_text: str, schema_hint: str):
-        repair_prompt = (
-            "You are a JSON repair utility.\n"
-            "Fix ONLY syntax/quoting/brackets/commas so the JSON becomes valid.\n"
-            "Do NOT add new content beyond what is already present.\n"
-            "Return ONLY valid JSON matching this schema:\n"
-            f"{schema_hint}\n\n"
-            "Invalid JSON:\n"
-            f"{raw_text}"
-        )
-        return client.chat.completions.create(
-            model=PREFERRED_MODEL,
-            messages=[{"role": "user", "content": repair_prompt}],
-            max_completion_tokens=700,
-            temperature=0.0,
-            response_format={"type": "json_object"},
-        )
-
-    def _fallback_feedback(message: str):
-        return {
-            "history_and_information": {
-                "strengths": [],
-                "gaps": [{"comment": message, "expected": "", "evidence": ""}],
-                "unsafe_or_concerning": [],
-            },
-            "investigations_and_diagnosis": {
-                "strengths": [],
-                "gaps": [{"comment": message, "expected": "", "evidence": ""}],
-                "unsafe_or_concerning": [],
-            },
-            "planning_and_consent": {
-                "strengths": [],
-                "gaps": [{"comment": message, "expected": "", "evidence": ""}],
-                "unsafe_or_concerning": [],
-            },
-            "overall_summary": message,
-        }
-
-    def _call_json_with_repair(prompt_text: str, token_sizes: tuple[int, ...], schema_hint: str):
-        response = None
-        raw_json = ""
-        for model in models_to_try:
-            for max_tokens in token_sizes:
-                try:
-                    response = _try_json_call(model, max_tokens, prompt_text)
-                    raw_json = _extract_content(response)
-                    finish = response.choices[0].finish_reason
-                    attempted.append((max_tokens, finish if finish in {"stop", "length", "content_filter"} else "other"))
-                    if finish == "length":
-                        raw_json = ""
-                        continue
-                    if raw_json:
-                        break
-                except Exception as e:
-                    attempted.append((max_tokens, type(e).__name__))
-                    continue
-            if raw_json:
-                break
-
-        if not raw_json:
-            return None, None
-
-        try:
-            return json.loads(raw_json), raw_json
-        except Exception:
-            try:
-                repair_resp = _repair_json(raw_json, schema_hint)
-                repaired = _extract_content(repair_resp)
-                if repaired:
-                    return json.loads(repaired), repaired
-            except Exception:
-                return None, raw_json
-        return None, raw_json
-
-    models_to_try = [PREFERRED_MODEL]
-    if "gpt-4o-mini" not in models_to_try:
-        models_to_try.append("gpt-4o-mini")
-    if "gpt-4o" not in models_to_try:
-        models_to_try.append("gpt-4o")
-
-    feedback_schema = """{
-  "feedback": {
-    "history_and_information": {"strengths": [], "gaps": [], "unsafe_or_concerning": []},
-    "investigations_and_diagnosis": {"strengths": [], "gaps": [], "unsafe_or_concerning": []},
-    "planning_and_consent": {"strengths": [], "gaps": [], "unsafe_or_concerning": []},
-    "overall_summary": ""
-  }
-}"""
-    scores_schema = """{
-  "scores": {
-    "history_and_information": 0,
-    "investigations_and_diagnosis": 0,
-    "planning_and_consent": 0,
-    "overall": 0
-  }
-}"""
-
-    parsed_feedback, _ = _call_json_with_repair(
-        feedback_prompt,
-        (2200, 1800, 1400),
-        feedback_schema,
+    scores = marking_json(
+        client, [{"role": "user", "content": build_scores_prompt(data)}],
+        (SCORING_MODEL,), (300, 200, 150), validate_scores,
     )
-    parsed_scores, _ = _call_json_with_repair(
-        scores_prompt,
-        (300, 200, 150),
-        scores_schema,
+    feedback_prompt = build_feedback_prompt(data) + (
+        "\nThe numerical grades have already been assigned. Use these grades for tone and "
+        "consistency only. Do not award or change marks. Praise no work in zero-mark sections. "
+        "Do not reveal any patient answers, expected findings, or case-specific model answers. "
+        "For each item, add a topic chosen from this list: " + ", ".join(FEEDBACK_TOPICS)
+        + "\nAssigned section grades: " + json.dumps(scores)
     )
-
-    if not parsed_feedback and not parsed_scores:
-        logger.warning("Final feedback provider responses failed attempts=%s", attempted)
-        feedback = _fallback_feedback(
-            "Feedback could not be generated due to a formatting error. Please retry."
-        )
-        scores = {
-            "history_and_information": 0,
-            "investigations_and_diagnosis": 0,
-            "planning_and_consent": 0,
-            "overall": 0,
-        }
-        overall = 0.0
-        return feedback, scores, overall
-
-    feedback_container = parsed_feedback.get("feedback") if isinstance(parsed_feedback, dict) else None
-    if not isinstance(feedback_container, dict):
-        feedback_container = None
-    feedback = feedback_container or _fallback_feedback(
-        "Feedback could not be generated due to a formatting error. Please retry."
+    feedback = marking_json(
+        client, [{"role": "user", "content": feedback_prompt}],
+        (SCORING_MODEL, FALLBACK_MODEL), (2200,), lambda response: _feedback_sections(response, SECTIONS),
     )
-
-    scores_container = parsed_scores.get("scores") if isinstance(parsed_scores, dict) else None
-    scores = scores_container if isinstance(scores_container, dict) else {}
-    overall = scores.get("overall", None)
-    for key in ("history_and_information", "investigations_and_diagnosis", "planning_and_consent"):
-        if not isinstance(scores.get(key), (int, float)):
-            scores[key] = 0
-
-    def _ensure_section(obj):
-        if not isinstance(obj, dict):
-            return {"strengths": [], "gaps": [], "unsafe_or_concerning": []}
-        strengths = obj.get("strengths")
-        gaps = obj.get("gaps")
-        concerns = obj.get("unsafe_or_concerning")
-        obj["strengths"] = strengths if isinstance(strengths, list) else []
-        obj["gaps"] = gaps if isinstance(gaps, list) else []
-        obj["unsafe_or_concerning"] = concerns if isinstance(concerns, list) else []
-        return obj
-
-    for key in ("history_and_information", "investigations_and_diagnosis", "planning_and_consent"):
-        feedback[key] = _ensure_section(feedback.get(key))
-    if "overall_summary" not in feedback or not isinstance(feedback.get("overall_summary"), str):
-        feedback["overall_summary"] = ""
-
-    # Charlotte calibration: treat incorrect ICDAS grade as a diagnostic gap (not unsafe).
-    if isinstance(case_payload, dict):
-        expected_icdas_grade = None
-        truth = case_payload.get("diagnosis_truth")
-        if isinstance(truth, list):
-            for item in truth:
-                if not isinstance(item, str):
-                    continue
-                m = re.search(r"\bICDAS\s*([0-6])\b", item, re.IGNORECASE)
-                if m:
-                    expected_icdas_grade = int(m.group(1))
-                    break
-        diagnoses_text = (data.get("diagnoses") or "")
-        provided_icdas = [
-            int(m.group(1))
-            for m in re.finditer(r"\bicdas\s*([0-6])\b", diagnoses_text, re.IGNORECASE)
-        ]
-        if (
-            isinstance(expected_icdas_grade, int)
-            and provided_icdas
-            and expected_icdas_grade not in provided_icdas
-        ):
-            feedback["investigations_and_diagnosis"]["gaps"].append(
-                {
-                    "comment": "ICDAS grade does not match expected severity for this lesion.",
-                    "expected": f"ICDAS {expected_icdas_grade}",
-                    "evidence": "",
-                }
-            )
 
     # Override sections that were left blank to avoid optimistic feedback
     def override_section(key: str, text: str, score_val: int):
@@ -2141,54 +1822,9 @@ def generate_feedback_for_session(session, case_payload: dict | None = None) -> 
             0,
         )
 
-    # Recompute overall as the mean of the three section scores (if present), else 0
-    section_keys = ("history_and_information", "investigations_and_diagnosis", "planning_and_consent")
-    section_scores = [
-        scores[k] for k in section_keys if isinstance(scores.get(k), (int, float))
-    ]
-    if section_scores:
-        overall = sum(section_scores) / len(section_scores)
-    else:
-        overall = 0.0
-
-    def _all_student_text(d: dict) -> str:
-        parts = []
-        for k, v in d.items():
-            if k == "selected_tests":
-                continue
-            if isinstance(v, str) and v.strip():
-                parts.append(v.strip())
-        return "\n".join(parts)
-
-    def _norm_text(val: str) -> str:
-        normalized = val.lower()
-        normalized = normalized.replace("“", '"').replace("”", '"').replace("’", "'")
-        normalized = normalized.replace("•", "-")
-        normalized = normalized.replace("–", "-").replace("—", "-")
-        normalized = re.sub(r"\s+", " ", normalized).strip()
-        return normalized
-
-    def _evidence_present(evidence: str, student_text: str) -> bool:
-        if not evidence:
-            return False
-        norm_evidence = _norm_text(evidence)
-        norm_text = _norm_text(student_text)
-        return norm_evidence and (norm_evidence in norm_text)
-
-    def _prune_strengths(section_obj: dict, student_text: str) -> dict:
-        strengths = section_obj.get("strengths") or []
-        cleaned = []
-        for item in strengths:
-            evidence = (item.get("evidence") or "").strip()[:240]
-            if _evidence_present(evidence, student_text):
-                cleaned.append(item)
-        section_obj["strengths"] = cleaned
-        return section_obj
-
-    student_text = _all_student_text(data)
-    for key in ("history_and_information", "investigations_and_diagnosis", "planning_and_consent"):
-        if isinstance(feedback.get(key), dict):
-            feedback[key] = _prune_strengths(feedback[key], student_text)
+    overall = sum(scores[key] for key in SECTIONS) / len(SECTIONS)
+    for key in SECTIONS:
+        feedback[key] = safe_feedback(feedback[key], data, scores[key])
 
     total_strengths = sum(
         len(feedback[key]["strengths"])
@@ -2231,6 +1867,7 @@ def generate_feedback_for_session(session, case_payload: dict | None = None) -> 
     if total_strengths == 0:
         tone_line += " Few evidenced strengths were detected in the written text."
 
+    feedback = {key: feedback[key] for key in SECTIONS}
     feedback["overall_summary"] = f"{score_line} {tone_line}"
     overall = round(float(overall or 0.0), 2)
     scores["overall"] = overall
