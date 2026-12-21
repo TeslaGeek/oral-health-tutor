@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 import test_release_voice_logging as release_tests
 from test_release_voice_logging import NOTE, ai_feedback, ai_text, routes
 from website.oral import patient_chat
-from website.oral.feedback_display import feedback_for_display
+from website.oral.feedback_display import feedback_for_display, remember_phase_praise, safe_feedback, unchanged_phase_praise
 from website.oral.models import SessionStatus
 
 
@@ -206,6 +206,57 @@ class CutoverTests(unittest.TestCase):
         self.assertEqual(clean["gaps"][0]["evidence"], notes.medical_history_notes)
         self.assertEqual(len(clean["unsafe_or_concerning"]), 1)
         self.assertEqual(clean["unsafe_or_concerning"][0]["evidence"], notes.final_plan_and_consent_notes)
+
+    def test_safety_warnings_require_the_written_action_and_a_concrete_reason(self):
+        notes = {
+            "operative_options": "Ask the hygienist to remove the decay.",
+            "final_plan_and_consent_notes": "Prescribe 900 mg of the fictional study drug.",
+            "investigation_notes": "Review at the next appointment.",
+        }
+        scope = {"comment": "Removing decay as proposed may be outside their scope.",
+                 "evidence": notes["operative_options"]}
+        dose = {"comment": "The proposed dose creates a risk of overdose.",
+                "evidence": notes["final_plan_and_consent_notes"]}
+        omission = {"comment": "No follow-up interval was documented.",
+                    "evidence": notes["investigation_notes"]}
+        unsupported = {"comment": "Giving a wrong dose could harm the patient.",
+                       "evidence": "Give 1200 mg."}
+        result = safe_feedback({"unsafe_or_concerning": [scope, dose, omission, unsupported]}, notes)
+        self.assertEqual([item["comment"] for item in result["unsafe_or_concerning"]],
+                         [scope["comment"], dose["comment"]])
+        self.assertEqual([item["comment"] for item in result["gaps"]], [omission["comment"]])
+
+    def test_case_supported_risk_label_and_correct_plan_are_not_safety_concerns(self):
+        notes = {
+            "risk_assessment": "Low periodontal risk with good plaque control.",
+            "operative_options": "Place a protective dressing after discussion.",
+        }
+        case = {"risk_truth": {"domains": {"periodontal": "low"}},
+                "plan_truth": ["Place a protective dressing after discussion."]}
+        items = [
+            {"comment": "The risk statement may cause harm without clearly documented support.",
+             "evidence": notes["risk_assessment"]},
+            {"comment": "The review interval for the dressing is imprecise.", "evidence": notes["operative_options"]},
+        ]
+        result = safe_feedback({"unsafe_or_concerning": items}, notes, case)
+        self.assertFalse(result["unsafe_or_concerning"])
+        self.assertEqual([item["comment"] for item in result["gaps"]], [items[1]["comment"]])
+
+    def test_unchanged_phase_praise_blocks_final_safety_label_until_note_changes(self):
+        quote = "Proceed with an intervention."
+        notes = {"operative_options": quote, "diet_notes": "Original diet note."}
+        phase = remember_phase_praise({"strengths": [{"evidence": quote}]}, notes)
+        saved = SimpleNamespace(feedback_json={"phase3_feedback": phase})
+        label = {"unsafe_or_concerning": [
+            {"comment": "The proposed intervention could harm the patient.", "evidence": quote},
+        ]}
+        unrelated_edit = {**notes, "diet_notes": "Updated diet note."}
+        protected = unchanged_phase_praise(saved, unrelated_edit)
+        self.assertEqual(protected, {quote})
+        self.assertFalse(safe_feedback(label, unrelated_edit, phase_praise=protected)["unsafe_or_concerning"])
+        edited = {**notes, "operative_options": quote + " Proceed without consent."}
+        self.assertFalse(unchanged_phase_praise(saved, edited))
+        self.assertTrue(safe_feedback(label, edited)["unsafe_or_concerning"])
 
     def test_version_two_placeholders_are_removed_without_guessing_original_text(self):
         raw = {"_student_safe_version": 2, "unsafe_or_concerning": [

@@ -14,7 +14,7 @@ from .ai_feedback import (
     _has_any_radiograph_findings,
 )
 from .case_loader import load_case
-from .feedback_display import feedback_for_display
+from .feedback_display import FEEDBACK_VERSION, feedback_for_display
 from .patient_chat import patient_chat_reply
 from .patient_voice import TTS_MODEL, stream_patient_audio
 from .db import SessionLocal
@@ -381,7 +381,7 @@ def phase3(session_id: int):
 
             try:
                 feedback, scores, overall = generate_feedback_for_session(sess, case_payload=case_payload)
-                feedback["_student_safe_version"] = 3
+                feedback["_student_safe_version"] = FEEDBACK_VERSION
                 sess.feedback_json = feedback
                 sess.section_scores_json = scores
                 if overall is not None:
@@ -459,7 +459,7 @@ def generate_feedback(session_id: int):
         # Generate synchronously
         try:
             feedback, scores, overall = generate_feedback_for_session(sess, case_payload=case_payload)
-            feedback["_student_safe_version"] = 3
+            feedback["_student_safe_version"] = FEEDBACK_VERSION
             sess.feedback_json = feedback
             sess.section_scores_json = scores
             if overall is not None:
@@ -597,7 +597,7 @@ def phase_feedback(session_id: int, phase: int):
                 and not (phase_feedback_data.get("gaps") or [])
                 and not (phase_feedback_data.get("unsafe_or_concerning") or [])
             )
-            if is_empty and phase_feedback_data.get("_student_safe_version") != 3:
+            if is_empty and phase_feedback_data.get("_student_safe_version") != FEEDBACK_VERSION:
                 return jsonify({
                     "ok": False,
                     "error": "AI feedback failed (empty response). Check server logs for the OpenAI error."
