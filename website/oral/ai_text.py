@@ -8,6 +8,7 @@ import os
 import re
 from time import monotonic
 
+from flask import current_app, has_app_context
 from openai import APIError
 
 
@@ -19,6 +20,29 @@ CHAT_MODEL = _chat_override if _chat_override and not _legacy_chat else SCORING_
 MARKING_TIMEOUT_SECONDS = 60
 _deadline = ContextVar("oral_marking_deadline")
 logger = logging.getLogger(__name__)
+
+
+def _provider_logger():
+    return current_app.logger if has_app_context() else logger
+
+
+def _model_label(model):
+    if isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", model):
+        return model
+    return "unknown"
+
+
+def log_text_request(operation, model):
+    _provider_logger().info(
+        "OpenAI text requested operation=%s requested_model=%s", operation, _model_label(model),
+    )
+
+
+def log_text_completed(operation, model, response):
+    _provider_logger().info(
+        "OpenAI text completed operation=%s requested_model=%s resolved_model=%s",
+        operation, _model_label(model), _model_label(getattr(response, "model", None)),
+    )
 
 
 class MarkingUnavailable(RuntimeError):
@@ -36,7 +60,7 @@ def marking_request(function):
     return execute
 
 
-def marking_json(client, messages, models, token_limits, validate, *, temperature=0.2):
+def marking_json(client, messages, models, token_limits, validate, *, operation, temperature=0.2):
     if client is None:
         raise MarkingUnavailable("Marking provider is unconfigured")
     deadline = _deadline.get(None)
@@ -51,6 +75,7 @@ def marking_json(client, messages, models, token_limits, validate, *, temperatur
             if model == FALLBACK_MODEL:
                 settings = {"reasoning_effort": "low"}
                 max_tokens += 512
+            log_text_request(operation, model)
             try:
                 result = client.chat.completions.create(
                     model=model,
@@ -67,8 +92,11 @@ def marking_json(client, messages, models, token_limits, validate, *, temperatur
                 if choice.finish_reason != "stop" or getattr(choice.message, "refusal", None):
                     raise ValueError("Incomplete provider response")
                 payload = validate(json.loads(choice.message.content))
-                logger.info("Marking provider completed model=%s", model)
+                log_text_completed(operation, model, result)
                 return payload
             except (APIError, ConnectionError, TimeoutError, ValueError, TypeError) as exc:
-                logger.warning("Marking provider failed model=%s error_type=%s", model, type(exc).__name__)
+                _provider_logger().warning(
+                    "OpenAI text failed operation=%s requested_model=%s error_type=%s",
+                    operation, _model_label(model), type(exc).__name__,
+                )
     raise MarkingUnavailable("Marking provider returned no usable response")

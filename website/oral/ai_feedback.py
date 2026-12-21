@@ -1357,7 +1357,7 @@ def generate_feedback_for_session_phase(
             ]
             parsed_marks.update(marking_json(
                 client, messages, (SCORING_MODEL,), (1400, 900),
-                lambda response: _phase1_marks(response, keys), temperature=0.0,
+                lambda response: _phase1_marks(response, keys), operation="phase1_marks", temperature=0.0,
             ))
 
         logger.info("Strict Phase 1 criterion count=%s", len(parsed_marks))
@@ -1565,7 +1565,7 @@ Return ONLY JSON in this schema:
 
     fb, score = marking_json(
         client, [{"role": "user", "content": prompt}],
-        (SCORING_MODEL, FALLBACK_MODEL), (900,), validate_phase,
+        (SCORING_MODEL, FALLBACK_MODEL), (900,), validate_phase, operation="interim_feedback",
     )
 
     output = {
@@ -1772,7 +1772,7 @@ def generate_feedback_for_session(session, case_payload: dict | None = None) -> 
 
     scores = marking_json(
         client, [{"role": "user", "content": build_scores_prompt(data)}],
-        (SCORING_MODEL,), (300, 200, 150), validate_scores,
+        (SCORING_MODEL,), (300, 200, 150), validate_scores, operation="final_scores",
     )
     feedback_prompt = build_feedback_prompt(data) + (
         "\nThe numerical grades have already been assigned. Use these grades for tone and "
@@ -1784,6 +1784,7 @@ def generate_feedback_for_session(session, case_payload: dict | None = None) -> 
     feedback = marking_json(
         client, [{"role": "user", "content": feedback_prompt}],
         (SCORING_MODEL, FALLBACK_MODEL), (2200,), lambda response: _feedback_sections(response, SECTIONS),
+        operation="final_narrative",
     )
 
     # Override sections that were left blank to avoid optimistic feedback

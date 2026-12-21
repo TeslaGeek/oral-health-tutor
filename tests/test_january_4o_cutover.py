@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import test_release_voice_logging as release_tests
 from test_release_voice_logging import NOTE, ai_feedback, ai_text, routes
+from website.oral import patient_chat
 from website.oral.feedback_display import feedback_for_display
 from website.oral.models import SessionStatus
 
@@ -59,6 +60,29 @@ class CutoverTests(unittest.TestCase):
         self.assertFalse(feedback["investigations_and_diagnosis"]["strengths"])
         self.assertEqual(feedback["history_and_information"]["strengths"][0]["evidence"], NOTE)
         self.assertIn("Overall mean: 3.0/10", feedback["overall_summary"])
+
+    def test_runtime_log_identifies_chat_final_scores_and_narrative_without_payloads(self):
+        marks = dict(zip(ai_feedback.SECTIONS, (8, 7, 6)))
+        response = provider_response({"scores": marks})
+        response.model = "gpt-5.1-2025-11-13"
+        narrative = provider_response({"feedback": {key: section() for key in ai_feedback.SECTIONS}})
+        narrative.model = "gpt-6.1-sol"
+        chat = provider_response({})
+        chat.model = response.model
+        chat.choices[0].message.content = "private synthetic chat reply"
+        self.create.side_effect = [chat, response, TimeoutError(NOTE), narrative]
+        app = release_tests.create_app()
+        with app.app_context(), self.assertLogs(app.logger, "INFO") as logged:
+            with patch.object(patient_chat, "client", self.provider):
+                patient_chat.patient_chat_reply({}, [], 1, NOTE)
+            ai_feedback.generate_feedback_for_session(self.notes)
+        text = "\n".join(logged.output)
+        self.assertIn("completed operation=patient_chat requested_model=gpt-5.1 resolved_model=gpt-5.1-2025-11-13", text)
+        self.assertIn("completed operation=final_scores requested_model=gpt-5.1 resolved_model=gpt-5.1-2025-11-13", text)
+        self.assertIn("failed operation=final_narrative requested_model=gpt-5.1 error_type=TimeoutError", text)
+        self.assertIn("completed operation=final_narrative requested_model=gpt-6.1-sol resolved_model=gpt-6.1-sol", text)
+        for private in (NOTE, "private synthetic chat reply", "hidden answer"):
+            self.assertNotIn(private, text)
 
     def test_final_never_turns_incomplete_scores_into_zero(self):
         self.create.return_value = provider_response({"scores": {ai_feedback.SECTIONS[0]: 8}})
