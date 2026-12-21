@@ -16,12 +16,18 @@ def provider_response(payload):
     )])
 
 
+CASE = {"diagnosis_truth": ["Occlusal caries on UL2, ICDAS 3"]}
+PRIVATE_ANSWER = "The correct grade is ICDAS 3 on UL2."
+PERSONALISED = "You recorded the main symptom and its effect on the patient."
+
+
 def section():
     return {
-        "strengths": [{"topic": "history", "comment": "hidden answer", "evidence": NOTE}],
-        "gaps": [{"topic": "findings", "expected": "hidden answer", "evidence": "hidden answer"}],
+        "strengths": [{"comment": PERSONALISED, "evidence": NOTE}],
+        "gaps": [{"comment": "Explain how the findings support your diagnosis.",
+                  "expected": PRIVATE_ANSWER, "evidence": PRIVATE_ANSWER}],
         "unsafe_or_concerning": [],
-        "summary": "hidden answer",
+        "summary": "Clarify the link between the findings and your conclusion.",
     }
 
 
@@ -44,7 +50,7 @@ class CutoverTests(unittest.TestCase):
             provider_response({"scores": marks}), TimeoutError(),
             provider_response({"feedback": sections}),
         ]
-        feedback, scores, overall = ai_feedback.generate_feedback_for_session(self.notes)
+        feedback, scores, overall = ai_feedback.generate_feedback_for_session(self.notes, case_payload=CASE)
         requests = [call.kwargs for call in self.create.call_args_list]
         self.assertEqual([call["model"] for call in requests], ["gpt-5.1", "gpt-5.1", "gpt-6.1-sol"])
         self.assertEqual(requests[0]["temperature"], 0.2)
@@ -56,8 +62,8 @@ class CutoverTests(unittest.TestCase):
         self.assertNotIn("temperature", requests[-1])
         self.assertEqual(scores, {**marks, "overall": 3.0})
         self.assertEqual(overall, 3.0)
-        self.assertNotIn("hidden answer", json.dumps(feedback))
-        self.assertFalse(feedback["investigations_and_diagnosis"]["strengths"])
+        self.assertNotIn(PRIVATE_ANSWER, json.dumps(feedback))
+        self.assertEqual(feedback["history_and_information"]["strengths"][0]["comment"], PERSONALISED)
         self.assertEqual(feedback["history_and_information"]["strengths"][0]["evidence"], NOTE)
         self.assertIn("Overall mean: 3.0/10", feedback["overall_summary"])
 
@@ -81,7 +87,7 @@ class CutoverTests(unittest.TestCase):
         self.assertIn("completed operation=final_scores requested_model=gpt-5.1 resolved_model=gpt-5.1-2025-11-13", text)
         self.assertIn("failed operation=final_narrative requested_model=gpt-5.1 error_type=TimeoutError", text)
         self.assertIn("completed operation=final_narrative requested_model=gpt-6.1-sol resolved_model=gpt-6.1-sol", text)
-        for private in (NOTE, "private synthetic chat reply", "hidden answer"):
+        for private in (NOTE, "private synthetic chat reply", PRIVATE_ANSWER):
             self.assertNotIn(private, text)
 
     def test_final_never_turns_incomplete_scores_into_zero(self):
@@ -95,11 +101,36 @@ class CutoverTests(unittest.TestCase):
             provider_response({"feedback": section()}),
             provider_response({"feedback": section(), "score": 7}),
         ]
-        feedback, scores = ai_feedback.generate_feedback_for_session_phase(self.notes, 3)
+        feedback, scores = ai_feedback.generate_feedback_for_session_phase(self.notes, 3, case_payload=CASE)
         self.assertEqual(scores, {"score": 7})
         self.assertEqual([call.kwargs["model"] for call in self.create.call_args_list],
                          ["gpt-5.1", "gpt-6.1-sol"])
-        self.assertNotIn("hidden answer", json.dumps(feedback))
+        self.assertNotIn(PRIVATE_ANSWER, json.dumps(feedback))
+        self.assertEqual(feedback["strengths"][0]["comment"], PERSONALISED)
+
+    def test_strict_phase1_renders_criterion_feedback_without_templates(self):
+        note = "Brief discomfort after an iced drink."
+        self.notes.hpc_notes = note
+        groups = []
+        for keys in ai_feedback.PHASE1_GROUPS.values():
+            group = {
+                key: {"status": "missing", "evidence": "", "mark": 0}
+                for key in keys
+            }
+            if "hpc_identification_of_symptoms" in group:
+                group["hpc_identification_of_symptoms"] = {"status": "accurate", "evidence": note, "mark": 1}
+            groups.append(provider_response(group))
+        self.create.side_effect = groups
+        with patch.dict("os.environ", {"ORAL_STRICT_PHASE1": "1"}):
+            feedback, scores = ai_feedback.generate_feedback_for_session_phase(self.notes, 1)
+        expected = ai_feedback._compute_score_0_to_10(
+            ai_feedback.PHASE1_CRITERIA_MAX["hpc_identification_of_symptoms"], ai_feedback.PHASE1_MAX_TOTAL,
+        )
+        self.assertEqual(scores["score_raw"], expected)
+        self.assertTrue(feedback["strengths"])
+        self.assertTrue(feedback["gaps"])
+        self.assertFalse(feedback["unsafe_or_concerning"])
+        self.assertNotIn("the written documentation", json.dumps(feedback))
 
     def test_partial_strict_phase1_result_stays_retryable(self):
         self.create.return_value = provider_response({})
@@ -115,19 +146,75 @@ class CutoverTests(unittest.TestCase):
         self.assertEqual(self.create.call_count, 1)
         self.assertEqual(self.create.call_args.kwargs["timeout"], 60)
 
-    def test_a_contradictory_excerpt_is_not_both_praised_and_flagged(self):
-        notes = SimpleNamespace(hpc_notes="Pain is present. Pain is absent.")
+    def test_same_evidence_can_support_a_strength_and_a_gap(self):
+        notes = SimpleNamespace(hpc_notes="Pain is present.")
         raw = section()
-        raw["strengths"][0]["evidence"] = "Pain is present."
-        raw["gaps"][0]["evidence"] = notes.hpc_notes
+        raw["strengths"] = [{"comment": "You established that pain was present.", "evidence": notes.hpc_notes}]
+        raw["gaps"] = [{"comment": "Record how long the pain lasts.", "evidence": notes.hpc_notes}]
         clean = feedback_for_display(raw, notes)
-        self.assertFalse(clean["strengths"])
+        self.assertEqual(clean["strengths"][0]["comment"], raw["strengths"][0]["comment"])
         self.assertEqual(clean["gaps"][0]["evidence"], notes.hpc_notes)
+        self.assertFalse(clean["unsafe_or_concerning"])
 
-    def test_legacy_feedback_drops_answers_from_every_display_field(self):
-        clean = feedback_for_display(section(), self.notes)
+    def test_legacy_feedback_drops_hidden_answers_and_preserves_safe_prose(self):
+        raw = section()
+        raw["gaps"].append({"comment": "The patient has caries on UL2."})
+        raw["summary"] = "The correct diagnosis is ICDAS grade 3."
+        clean = feedback_for_display(raw, self.notes, CASE)
         self.assertEqual(clean["strengths"][0]["evidence"], NOTE)
-        self.assertNotIn("hidden answer", json.dumps(clean))
+        self.assertEqual(clean["strengths"][0]["comment"], PERSONALISED)
+        self.assertEqual(clean["gaps"][0]["comment"], raw["gaps"][0]["comment"])
+        self.assertEqual(clean["gaps"][0]["expected"], "")
+        self.assertEqual(clean["gaps"][0]["evidence"], "")
+        self.assertEqual(len(clean["gaps"]), 1)
+        self.assertEqual(clean["summary"], "")
+
+    def test_student_documented_case_fact_can_be_discussed_verbatim(self):
+        notes = SimpleNamespace(diagnoses="UL 2 occlusal caries, ICDAS grade 3.")
+        raw = {"strengths": [{"comment": "You documented ICDAS 3 on UL2.", "evidence": notes.diagnoses}]}
+        clean = feedback_for_display(raw, notes, CASE)
+        self.assertEqual(clean["strengths"][0]["comment"], raw["strengths"][0]["comment"])
+        self.assertEqual(clean["strengths"][0]["evidence"], notes.diagnoses)
+
+    def test_hidden_condition_assertion_is_dropped_but_general_question_survives(self):
+        case = {"history_truth": {"medical_history": {"conditions": ["GORD", "Hypothyroidism"]}}}
+        notes = SimpleNamespace(medical_history_notes="Acid reflux controlled with treatment.")
+        comments = [
+            {"comment": "You recorded that the patient has GORD."},
+            {"comment": "You missed that the patient has hypothyroidism."},
+            {"comment": "Ask whether the patient has hypothyroidism if clinically relevant."},
+        ]
+        clean = feedback_for_display({"gaps": comments}, notes, case)
+        self.assertEqual([item["comment"] for item in clean["gaps"]],
+                         [comments[0]["comment"], comments[2]["comment"]])
+
+    def test_final_feedback_does_not_promote_benign_notes_to_concerns(self):
+        notes = SimpleNamespace(hpc_notes="Discomfort when brushing",
+                                medical_history_notes="I use a prescribed inhaler for asthma",
+                                final_plan_and_consent_notes="Started treatment without consent.")
+        raw = {
+            "strengths": [{"comment": "You recorded discomfort when brushing.", "evidence": notes.hpc_notes}],
+            "gaps": [{"comment": "Record the inhaler name and dose.", "evidence": notes.medical_history_notes}],
+            "unsafe_or_concerning": [
+                {"comment": notes.hpc_notes, "evidence": notes.hpc_notes},
+                {"comment": "Starting treatment without consent creates a safety risk.",
+                 "evidence": notes.final_plan_and_consent_notes},
+            ],
+        }
+        clean = feedback_for_display(raw, notes)
+        self.assertEqual(clean["strengths"][0]["evidence"], notes.hpc_notes)
+        self.assertEqual(clean["gaps"][0]["evidence"], notes.medical_history_notes)
+        self.assertEqual(len(clean["unsafe_or_concerning"]), 1)
+        self.assertEqual(clean["unsafe_or_concerning"][0]["evidence"], notes.final_plan_and_consent_notes)
+
+    def test_version_two_placeholders_are_removed_without_guessing_original_text(self):
+        raw = {"_student_safe_version": 2, "unsafe_or_concerning": [
+            {"comment": "Recheck the safety implications of the written documentation.", "evidence": NOTE},
+        ], "summary": "Review the feedback alongside your own written notes."}
+        clean = feedback_for_display(raw, self.notes)
+        self.assertTrue(clean["comments_unavailable"])
+        self.assertFalse(clean["unsafe_or_concerning"])
+        self.assertEqual(clean["summary"], "")
 
 
 class RetryRouteTests(unittest.TestCase):

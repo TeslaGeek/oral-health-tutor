@@ -1,6 +1,6 @@
 {% set feedback_key = feedback_key if feedback_key is defined else ("phase" ~ phase ~ "_feedback") %}
 {% set score_key = score_key if score_key is defined else ("phase" ~ phase ~ "_scores") %}
-{% set fb = (session.feedback_json.get(feedback_key) if session.feedback_json else none) | oral_student_feedback(session) %}
+{% set fb = (session.feedback_json.get(feedback_key) if session.feedback_json else none) | oral_student_feedback(session, case_payload|default(none)) %}
 {% set sc = session.section_scores_json.get(score_key) if session.section_scores_json else None %}
 {% set score = (sc.score if sc and sc.score is not none else None) %}
 {% set title = "Tutor feedback (Phase " ~ phase ~ ")" %}
@@ -50,6 +50,9 @@
       </div>
     {% endif %}
 
+    {% if fb and fb.comments_unavailable %}
+      <p class="text-muted mb-0">The original feedback comments are unavailable for this submission.</p>
+    {% else %}
     <div class="oral-feedback-grid">
       <details class="oral-feedback-section" {% if fb and fb.strengths %}open{% endif %}>
         <summary class="oral-feedback-section-header">Strengths</summary>
@@ -159,6 +162,8 @@
       <div class="oral-summary-title">Summary</div>
       <div>{{ fb.summary if fb and fb.summary else "No summary." }}</div>
     </div>
+
+    {% endif %}
 
     {% if phase == 2 and feedback_key is defined and "investigations" in feedback_key %}
       <div class="oral-refine-note mt-3">

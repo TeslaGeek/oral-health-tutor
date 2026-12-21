@@ -6,7 +6,7 @@ import math
 from openai import OpenAI
 
 from .ai_text import FALLBACK_MODEL, SCORING_MODEL, marking_json, marking_request
-from .feedback_display import FEEDBACK_TOPICS, safe_feedback
+from .feedback_display import safe_feedback, student_notes
 
 API_KEY = os.getenv("OPENAI_API_KEY")
 # Fail fast if calls hang — override via OPENAI_TIMEOUT_SECONDS if needed
@@ -1423,7 +1423,7 @@ def generate_feedback_for_session_phase(
             if not (isinstance(val, str) and len(val.strip()) >= 5):
                 core_sections_empty_count += 1
         score_val = max(0, min(10, score_val))
-        return safe_feedback(output, fields, score_val, "history"), {
+        return safe_feedback(output, student_notes(session), case_payload), {
             "score": score_val,
             "score_raw": score_float,
             "missing_essential_count": missing_essential_count,
@@ -1637,9 +1637,7 @@ Return ONLY JSON in this schema:
             )
             score_val = min(score_val, 4)
     score_val = max(0, min(10, score_val))
-    topic = {1: "history", 2: {"investigations": "tests", "diagnosis": "diagnosis"}.get(scope, "findings"),
-             3: "consent"}[phase]
-    return safe_feedback(output, fields, score_val, topic), {"score": score_val}
+    return safe_feedback(output, student_notes(session), case_payload), {"score": score_val}
 
 
 @marking_request
@@ -1759,7 +1757,7 @@ def generate_feedback_for_session(session, case_payload: dict | None = None) -> 
             "overall": 0,
         }
         for key in SECTIONS:
-            zero_feedback[key] = safe_feedback(zero_feedback[key], data, 0)
+            zero_feedback[key] = safe_feedback(zero_feedback[key], data, case_payload)
         return zero_feedback, zero_scores, 0.0
 
     # Final grades use only GPT-5.1. Retry the original scoring request and
@@ -1777,8 +1775,10 @@ def generate_feedback_for_session(session, case_payload: dict | None = None) -> 
     feedback_prompt = build_feedback_prompt(data) + (
         "\nThe numerical grades have already been assigned. Use these grades for tone and "
         "consistency only. Do not award or change marks. Praise no work in zero-mark sections. "
-        "Do not reveal any patient answers, expected findings, or case-specific model answers. "
-        "For each item, add a topic chosen from this list: " + ", ".join(FEEDBACK_TOPICS)
+        "Give specific comments on what the student documented. Keep general clinical guidance "
+        "where it helps, without supplying undocumented case answers. "
+        "Only use unsafe_or_concerning for a documented action or omission with a clear safety "
+        "risk, and explain that risk. A reported symptom or medication on its own is not unsafe."
         + "\nAssigned section grades: " + json.dumps(scores)
     )
     feedback = marking_json(
@@ -1827,7 +1827,7 @@ def generate_feedback_for_session(session, case_payload: dict | None = None) -> 
 
     overall = sum(scores[key] for key in SECTIONS) / len(SECTIONS)
     for key in SECTIONS:
-        feedback[key] = safe_feedback(feedback[key], data, scores[key])
+        feedback[key] = safe_feedback(feedback[key], data, case_payload)
 
     total_strengths = sum(
         len(feedback[key]["strengths"])
