@@ -6,7 +6,7 @@ import math
 from openai import OpenAI
 
 from .ai_text import FALLBACK_MODEL, SCORING_MODEL, marking_json, marking_request
-from .feedback_display import safe_feedback, student_notes
+from .feedback_display import remember_phase_praise, safe_feedback, student_notes, unchanged_phase_praise
 
 API_KEY = os.getenv("OPENAI_API_KEY")
 # Fail fast if calls hang — override via OPENAI_TIMEOUT_SECONDS if needed
@@ -20,6 +20,11 @@ client = OpenAI(
 
 logger = logging.getLogger(__name__)
 SECTIONS = ("history_and_information", "investigations_and_diagnosis", "planning_and_consent")
+
+
+def _phase_feedback_for_student(output, session, case_payload):
+    notes = student_notes(session)
+    return remember_phase_praise(safe_feedback(output, notes, case_payload), notes)
 
 
 def build_feedback_prompt(session_data: dict) -> str:
@@ -685,7 +690,7 @@ def _tidy_phase2b_feedback(output: dict, fields: dict) -> dict:
         if _has_tmj_negative(diagnoses):
             strengths.append({"comment": "You clearly stated negative findings for TMJ.", "evidence": ""})
         if risk and _risk_linked(risk):
-            strengths.append({"comment": "Your risk assessment linked risk factors to disease activity.", "evidence": ""})
+            strengths.append({"comment": "Your risk assessment linked risk factors to disease activity.", "evidence": risk})
     strengths = strengths[:3]
 
     new_gaps = []
@@ -1423,7 +1428,7 @@ def generate_feedback_for_session_phase(
             if not (isinstance(val, str) and len(val.strip()) >= 5):
                 core_sections_empty_count += 1
         score_val = max(0, min(10, score_val))
-        return safe_feedback(output, student_notes(session), case_payload), {
+        return _phase_feedback_for_student(output, session, case_payload), {
             "score": score_val,
             "score_raw": score_float,
             "missing_essential_count": missing_essential_count,
@@ -1597,14 +1602,6 @@ Return ONLY JSON in this schema:
         _ensure_item_dict(it, ("comment", "expected", "evidence")) for it in (output["gaps"] or [])
     ]
 
-    unsafe_clean = []
-    for it in output["unsafe_or_concerning"] or []:
-        it = _ensure_item_dict(it, ("comment", "evidence", "expected"))
-        evidence = (it.get("evidence") or "").strip()[:240]
-        if not evidence or _evidence_present(evidence, student_text):
-            it["evidence"] = evidence
-            unsafe_clean.append(it)
-    output["unsafe_or_concerning"] = unsafe_clean
     if phase == 2 and scope == "investigations":
         output = _tidy_phase2a_feedback(output, fields)
     if phase == 2 and scope == "diagnosis":
@@ -1637,7 +1634,7 @@ Return ONLY JSON in this schema:
             )
             score_val = min(score_val, 4)
     score_val = max(0, min(10, score_val))
-    return safe_feedback(output, student_notes(session), case_payload), {"score": score_val}
+    return _phase_feedback_for_student(output, session, case_payload), {"score": score_val}
 
 
 @marking_request
@@ -1772,14 +1769,19 @@ def generate_feedback_for_session(session, case_payload: dict | None = None) -> 
         client, [{"role": "user", "content": build_scores_prompt(data)}],
         (SCORING_MODEL,), (300, 200, 150), validate_scores, operation="final_scores",
     )
+    phase_praise = unchanged_phase_praise(session, data)
     feedback_prompt = build_feedback_prompt(data) + (
         "\nThe numerical grades have already been assigned. Use these grades for tone and "
         "consistency only. Do not award or change marks. Praise no work in zero-mark sections. "
         "Give specific comments on what the student documented. Keep general clinical guidance "
         "where it helps, without supplying undocumented case answers. "
-        "Only use unsafe_or_concerning for a documented action or omission with a clear safety "
-        "risk, and explain that risk. A reported symptom or medication on its own is not unsafe."
+        "Use unsafe_or_concerning only when a verbatim student quote shows a proposed or performed "
+        "action that could harm the patient. Explain how that specific action could harm them. "
+        "Missing documentation, uncertainty, imprecision, or requests to justify an assessment "
+        "belong in gaps. Risk assessments, reported symptoms and medication history are not "
+        "unsafe actions. Never flag an unchanged statement listed as previously praised."
         + "\nAssigned section grades: " + json.dumps(scores)
+        + "\nUnchanged student excerpts praised in phase feedback: " + json.dumps(sorted(phase_praise))
     )
     feedback = marking_json(
         client, [{"role": "user", "content": feedback_prompt}],
@@ -1827,7 +1829,7 @@ def generate_feedback_for_session(session, case_payload: dict | None = None) -> 
 
     overall = sum(scores[key] for key in SECTIONS) / len(SECTIONS)
     for key in SECTIONS:
-        feedback[key] = safe_feedback(feedback[key], data, case_payload)
+        feedback[key] = safe_feedback(feedback[key], data, case_payload, phase_praise=phase_praise)
 
     total_strengths = sum(
         len(feedback[key]["strengths"])

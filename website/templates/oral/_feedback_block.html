@@ -112,7 +112,7 @@
   <div class="mb-3">
     <h3 class="h5">Overall summary</h3>
     <p>
-      {% if session.feedback_json.get("_student_safe_version") in [2, 3] %}
+      {% if session.feedback_json.get("_student_safe_version") in [2, 3, 4] %}
         {{ session.feedback_json.get("overall_summary") or "No overall summary." }}
       {% else %}
         Review the feedback alongside your own written notes.
