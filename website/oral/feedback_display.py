@@ -17,7 +17,7 @@ FEEDBACK_TOPICS = {
 }
 
 
-def safe_feedback(section, notes, score=None):
+def safe_feedback(section, notes, score=None, default_topic="documentation"):
     """Render judgement categories and the student's own exact words only."""
     source = [text for key, text in notes.items()
               if key != "selected_tests" and isinstance(text, str)]
@@ -33,7 +33,9 @@ def safe_feedback(section, notes, score=None):
             if not isinstance(entry, dict):
                 continue
             topic_key = entry.get("topic")
-            topic = FEEDBACK_TOPICS.get(topic_key, FEEDBACK_TOPICS["documentation"]) if isinstance(topic_key, str) else FEEDBACK_TOPICS["documentation"]
+            if not isinstance(topic_key, str) or topic_key not in FEEDBACK_TOPICS:
+                topic_key = default_topic
+            topic = FEEDBACK_TOPICS[topic_key]
             evidence = entry.get("evidence")
             quote = evidence.strip() if isinstance(evidence, str) else ""
             quote = quote[:240] if quote and any(quote in text for text in source) else ""
@@ -45,7 +47,26 @@ def safe_feedback(section, notes, score=None):
         result[key] = items
     result["summary"] = "Review the feedback alongside your own written notes."
     result["_student_safe_version"] = 2
-    return result
+    return reconcile_evidence(result)
+
+
+def reconcile_evidence(section):
+    """Avoid praising an excerpt that the same feedback asks the learner to recheck."""
+    def normalise(evidence):
+        return " ".join(evidence.casefold().split())
+
+    flagged = [
+        normalise(item["evidence"])
+        for key in ("gaps", "unsafe_or_concerning")
+        for item in section[key]
+        if item["evidence"]
+    ]
+    strengths = []
+    for item in section["strengths"]:
+        quote = normalise(item["evidence"])
+        if quote and not any(quote in concern or concern in quote for concern in flagged):
+            strengths.append(item)
+    return {**section, "strengths": strengths}
 
 
 STUDENT_NOTE_FIELDS = (

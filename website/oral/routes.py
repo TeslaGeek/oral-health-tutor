@@ -195,8 +195,7 @@ def phase1(session_id: int):
                     scores_json.pop("phase1_scores", None)
                     changed = True
                 if changed:
-                    feedback["_student_safe_version"] = 2
-                sess.feedback_json = feedback_json
+                    sess.feedback_json = feedback_json
                     sess.section_scores_json = scores_json
                     flag_modified(sess, "feedback_json")
                     flag_modified(sess, "section_scores_json")

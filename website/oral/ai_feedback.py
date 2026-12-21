@@ -1423,7 +1423,7 @@ def generate_feedback_for_session_phase(
             if not (isinstance(val, str) and len(val.strip()) >= 5):
                 core_sections_empty_count += 1
         score_val = max(0, min(10, score_val))
-        return safe_feedback(output, fields, score_val), {
+        return safe_feedback(output, fields, score_val, "history"), {
             "score": score_val,
             "score_raw": score_float,
             "missing_essential_count": missing_essential_count,
@@ -1637,7 +1637,9 @@ Return ONLY JSON in this schema:
             )
             score_val = min(score_val, 4)
     score_val = max(0, min(10, score_val))
-    return safe_feedback(output, fields, score_val), {"score": score_val}
+    topic = {1: "history", 2: {"investigations": "tests", "diagnosis": "diagnosis"}.get(scope, "findings"),
+             3: "consent"}[phase]
+    return safe_feedback(output, fields, score_val, topic), {"score": score_val}
 
 
 @marking_request

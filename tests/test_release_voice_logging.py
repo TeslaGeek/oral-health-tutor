@@ -9,7 +9,8 @@ from unittest.mock import MagicMock, patch
 with patch.dict(os.environ, {"DENTAL_DB_URL": "sqlite://", "OPENAI_API_KEY": "test-key"}):
     with patch("sqlalchemy.create_engine", return_value=MagicMock()), patch("dotenv.load_dotenv"):
         from oral_app import OralApp, create_app
-        from website.oral import ai_feedback, patient_voice, routes
+        from website.oral import ai_feedback, ai_text, patient_voice, routes
+        from website.oral.ai_text import MarkingUnavailable
         from website.oral.models import Case, Session
 
 
@@ -157,15 +158,15 @@ class ReleaseTests(unittest.TestCase):
             SimpleNamespace(message=SimpleNamespace(content=OUTPUT), finish_reason="stop")
         ])
         provider = MagicMock()
-        provider.chat.completions.create.side_effect = [malformed, RuntimeError(NOTE)]
+        provider.chat.completions.create.side_effect = [malformed, TimeoutError(NOTE)]
         self.session.prevention_plan = NOTE
-        with patch.object(ai_feedback, "client", provider), self.assertLogs(ai_feedback.logger, "WARNING") as phase_logs:
-            # Existing malformed-response handling raises; the route returns a generic message.
-            with self.assertRaises(AttributeError):
+        with patch.object(ai_feedback, "client", provider), self.assertLogs(ai_text.logger, "WARNING") as phase_logs:
+            with self.assertRaises(MarkingUnavailable):
                 ai_feedback.generate_feedback_for_session_phase(self.session, 3)
-        provider.chat.completions.create.side_effect = [malformed, RuntimeError(NOTE)] * 2
-        with patch.object(ai_feedback, "client", provider), self.assertLogs(ai_feedback.logger, "WARNING") as final_logs:
-            ai_feedback.generate_feedback_for_session(self.session)
+        provider.chat.completions.create.side_effect = [malformed, TimeoutError(NOTE), malformed]
+        with patch.object(ai_feedback, "client", provider), self.assertLogs(ai_text.logger, "WARNING") as final_logs:
+            with self.assertRaises(MarkingUnavailable):
+                ai_feedback.generate_feedback_for_session(self.session)
         for output in (str(phase_logs.output), str(final_logs.output)):
             self.assertNotIn(NOTE, output)
             self.assertNotIn(OUTPUT, output)

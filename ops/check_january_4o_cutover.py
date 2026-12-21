@@ -30,8 +30,15 @@ def git(*args):
 
 
 def prompts(source):
-    return {node.name: ast.dump(node) for node in ast.parse(source).body
-            if isinstance(node, ast.FunctionDef) and node.name in SCORING_PROMPTS}
+    functions = {node.name: node for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)}
+    result = {name: ast.dump(functions[name]) for name in SCORING_PROMPTS}
+    phase = functions["generate_feedback_for_session_phase"]
+    result["combined_phase_prompt"] = [
+        ast.dump(node) for node in ast.walk(phase) if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id in {"prompt", "phase1_rules", "phase2_rules"}
+                for target in node.targets)
+    ]
+    return result
 
 
 def baseline_comparison(prior, sample, scores):

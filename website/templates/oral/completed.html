@@ -42,7 +42,7 @@
 </p>
 
 <div id="feedback-container" class="mt-3">
-  {% if session.status.value == "marked" and session.feedback_json %}
+  {% if session.status == "marked" and session.feedback_json %}
     {% include "oral/_feedback_block.html" %}
   {% else %}
     <div class="alert alert-info" role="alert" id="no-feedback-msg">
@@ -133,7 +133,7 @@
       }
     }
 
-    const hasFeedbackAlready = {{ "true" if session.status.value == "marked" and session.feedback_json else "false" }};
+    const hasFeedbackAlready = {{ "true" if session.status == "marked" and session.feedback_json else "false" }};
     if (!hasFeedbackAlready) {
       runGenerate();
     }
