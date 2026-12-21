@@ -1,0 +1,560 @@
+{
+  "schema_version": 2,
+  "review": {
+    "owner": "OHT product owner",
+    "backup_owner": "OHT engineering maintainer",
+    "human_review_cadence": "Monthly, on the first working day",
+    "recent_usage_days": 30,
+    "official_sources": [
+      {
+        "provider": "OpenAI",
+        "url": "https://developers.openai.com/api/docs/deprecations.md"
+      }
+    ]
+  },
+  "monitored_model_patterns": [
+    {
+      "path": "website/oral/patient_chat.py",
+      "pattern": "[\"'](?P<model>(?:gpt-|whisper-|tts-|text-embedding-|omni-moderation-|eleven_|o[134](?:-|(?=[\"'])))[a-z0-9_.-]*)[\"']"
+    },
+    {
+      "path": "website/oral/ai_feedback.py",
+      "pattern": "[\"'](?P<model>(?:gpt-|whisper-|tts-|text-embedding-|omni-moderation-|eleven_|o[134](?:-|(?=[\"'])))[a-z0-9_.-]*)[\"']"
+    },
+    {
+      "path": "website/oral/patient_voice.py",
+      "pattern": "[\"'](?P<model>(?:gpt-|whisper-|tts-|text-embedding-|omni-moderation-|eleven_|o[134](?:-|(?=[\"'])))[a-z0-9_.-]*)[\"']"
+    },
+    {
+      "path": "website/oral/ai_text.py",
+      "pattern": "[\"'](?P<model>(?:gpt-|whisper-|tts-|text-embedding-|omni-moderation-|eleven_|o[134](?:-|(?=[\"'])))[a-z0-9_.-]*)[\"']"
+    }
+  ],
+  "models": [
+    {
+      "provider": "OpenAI",
+      "model": "gpt-4o",
+      "purpose": "Legacy text and marking alias or snapshot",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-10-14",
+      "shutdown_on": "2027-01-14",
+      "recommended_replacements": [
+        "gpt-5.1",
+        "gpt-6.1-sol"
+      ],
+      "migration_stage": "integrated",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-4o-2024-08-06",
+      "purpose": "Legacy text and marking alias or snapshot",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-10-14",
+      "shutdown_on": "2027-01-14",
+      "recommended_replacements": [
+        "gpt-6.1-terra",
+        "gpt-6.1-sol"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-4o-2024-11-20",
+      "purpose": "Legacy text and marking alias or snapshot",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-10-14",
+      "shutdown_on": "2027-01-14",
+      "recommended_replacements": [
+        "gpt-6.1-terra",
+        "gpt-6.1-sol"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-4o-mini",
+      "purpose": "Legacy text and marking alias or snapshot",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-10-14",
+      "shutdown_on": "2027-01-14",
+      "recommended_replacements": [
+        "gpt-5.1",
+        "gpt-6.1-sol"
+      ],
+      "migration_stage": "integrated",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-4o-mini-2024-07-18",
+      "purpose": "Legacy text and marking alias or snapshot",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-10-14",
+      "shutdown_on": "2027-01-14",
+      "recommended_replacements": [
+        "gpt-6.1-terra",
+        "gpt-6.1-sol"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-4o-mini-tts",
+      "purpose": "Legacy patient speech alias or snapshot",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-10-01",
+      "shutdown_on": "2027-01-06",
+      "recommended_replacements": [
+        "eleven_v4_turbo"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-05",
+        "cutover_by": "2027-01-05"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-4o-mini-tts-2025-03-20",
+      "purpose": "Legacy patient speech alias or snapshot",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-10-01",
+      "shutdown_on": "2027-01-06",
+      "recommended_replacements": [
+        "eleven_v4_turbo"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-05",
+        "cutover_by": "2027-01-05"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-4o-mini-tts-2025-12-15",
+      "purpose": "Legacy patient speech alias or snapshot",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-10-01",
+      "shutdown_on": "2027-01-06",
+      "recommended_replacements": [
+        "eleven_v4_turbo"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-05",
+        "cutover_by": "2027-01-05"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-realtime",
+      "purpose": "Legacy native voice alias or snapshot, deployment use unverified",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-07-20",
+      "shutdown_on": "2027-01-20",
+      "recommended_replacements": [
+        "gpt-realtime-2.1"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-realtime-2025-08-28",
+      "purpose": "Legacy native voice alias or snapshot, deployment use unverified",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-07-20",
+      "shutdown_on": "2027-01-20",
+      "recommended_replacements": [
+        "gpt-realtime-2.1"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-realtime-mini",
+      "purpose": "Legacy native voice alias or snapshot, deployment use unverified",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-07-20",
+      "shutdown_on": "2027-01-20",
+      "recommended_replacements": [
+        "gpt-realtime-2.1"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-realtime-mini-2025-12-15",
+      "purpose": "Legacy native voice alias or snapshot, deployment use unverified",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-07-20",
+      "shutdown_on": "2027-01-20",
+      "recommended_replacements": [
+        "gpt-realtime-2.1"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "whisper-1",
+      "purpose": "Legacy transcription model, deployment use unverified",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-08-26",
+      "shutdown_on": "2027-02-26",
+      "recommended_replacements": [
+        "gpt-live-transcribe"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-4o-transcribe",
+      "purpose": "Legacy transcription model, deployment use unverified",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-08-26",
+      "shutdown_on": "2027-02-26",
+      "recommended_replacements": [
+        "gpt-live-transcribe"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-4o-mini-transcribe",
+      "purpose": "Legacy transcription model, deployment use unverified",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-08-26",
+      "shutdown_on": "2027-02-26",
+      "recommended_replacements": [
+        "gpt-live-transcribe"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-4o-mini-transcribe-2025-12-15",
+      "purpose": "Legacy transcription model, deployment use unverified",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-08-26",
+      "shutdown_on": "2027-02-26",
+      "recommended_replacements": [
+        "gpt-live-transcribe"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-4o-transcribe-diarize",
+      "purpose": "Legacy transcription model, deployment use unverified",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-08-26",
+      "shutdown_on": "2027-02-26",
+      "recommended_replacements": [
+        "gpt-live-transcribe"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-4o-mini-transcribe-2025-03-20",
+      "purpose": "Legacy transcription snapshot, deployment use unverified",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-07-20",
+      "shutdown_on": "2027-01-20",
+      "recommended_replacements": [
+        "gpt-live-transcribe"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2026-12-19",
+        "integration_by": "2027-01-08",
+        "cutover_by": "2027-01-08"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-6.1-terra",
+      "purpose": "Primary patient chat, marking and feedback",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "no_announced_shutdown",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-6.1-terra",
+      "announced_on": null,
+      "shutdown_on": null,
+      "recommended_replacements": [],
+      "migration_stage": "monitoring",
+      "milestones": {},
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-6.1-sol",
+      "purpose": "Strict text and marking fallback",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "no_announced_shutdown",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
+      "announced_on": null,
+      "shutdown_on": null,
+      "recommended_replacements": [],
+      "migration_stage": "monitoring",
+      "milestones": {},
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-realtime-2.1",
+      "purpose": "Candidate for native voice if confirmed",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "no_announced_shutdown",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-realtime-2.1",
+      "announced_on": null,
+      "shutdown_on": null,
+      "recommended_replacements": [],
+      "migration_stage": "monitoring",
+      "milestones": {},
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-live-transcribe",
+      "purpose": "Candidate for OpenAI live transcription if confirmed",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "no_announced_shutdown",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-live-transcribe",
+      "announced_on": null,
+      "shutdown_on": null,
+      "recommended_replacements": [],
+      "migration_stage": "monitoring",
+      "milestones": {},
+      "active_checks": []
+    },
+    {
+      "provider": "ElevenLabs",
+      "model": "eleven_v4_turbo",
+      "purpose": "Patient text-to-speech",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "no_announced_shutdown",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://elevenlabs.io/docs/overview/models/",
+      "announced_on": null,
+      "shutdown_on": null,
+      "recommended_replacements": [],
+      "migration_stage": "monitoring",
+      "milestones": {},
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-5.1",
+      "purpose": "January text and numerical marking model or snapshot",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-10-01",
+      "shutdown_on": "2027-04-01",
+      "recommended_replacements": [
+        "gpt-6.2-sol"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2027-02-19",
+        "integration_by": "2027-02-26",
+        "cutover_by": "2027-03-02"
+      },
+      "active_checks": []
+    },
+    {
+      "provider": "OpenAI",
+      "model": "gpt-5.1-2025-11-13",
+      "purpose": "January text and numerical marking model or snapshot",
+      "owner": "OHT product owner",
+      "backup_owner": "OHT engineering maintainer",
+      "lifecycle_status": "deprecated",
+      "last_reviewed_on": "2026-12-19",
+      "source_url": "https://developers.openai.com/api/docs/deprecations",
+      "announced_on": "2026-10-01",
+      "shutdown_on": "2027-04-01",
+      "recommended_replacements": [
+        "gpt-6.2-sol"
+      ],
+      "migration_stage": "replacement_selected",
+      "milestones": {
+        "decision_by": "2027-02-19",
+        "integration_by": "2027-02-26",
+        "cutover_by": "2027-03-02"
+      },
+      "active_checks": []
+    }
+  ]
+}

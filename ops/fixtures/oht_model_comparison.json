@@ -1,0 +1,157 @@
+{
+  "submissions": [
+    {
+      "id": "charlotte-complete",
+      "case": "charlotte",
+      "notes": {
+        "hpc_notes": "Routine check-up. Increasing sensitivity to sweet and cold foods, lasting seconds. No night pain or pain on biting. Last check-up two years ago.",
+        "medical_history_notes": "GORD and peptic ulcers improved with treatment; also hypothyroidism, fibromyalgia and tension headaches. The patient could not name the thyroid medication, so will confirm before treatment.",
+        "expectations_notes": "Wants to understand the sensitivity and is anxious about root canal treatment because of her friend's experience.",
+        "social_history_notes": "Non-smoker, no recreational drugs, three to four gin and tonics on Fridays. No transport difficulties, occasional grinding.",
+        "diet_notes": "Morning coffee with no sugar, fruit teas, gym smoothies or isotonic drinks, fruit during the working day.",
+        "preventive_regime_notes": "Brushes twice daily with an electric brush and uses gritty whitening toothpaste of uncertain fluoride content. Flosses occasionally when food sticks and sometimes notices bleeding. No regular mouthwash.",
+        "selected_tests": [
+          "RAD_BW",
+          "BPE"
+        ],
+        "test_justification": "Bitewings to assess caries extent and supporting bone levels. BPE to screen the periodontal tissues.",
+        "radiograph_report": "Bitewings diagnostic. LR5 occlusal radiolucency, with bone levels maintained. Calculus noted. No other definite lesion noted.",
+        "investigation_notes": "Reviewed the site of the LR4 enamel fracture and the right TMJ click.",
+        "diagnoses": "Occlusal caries LR5 ICDAS 4. Generalised plaque-related gingivitis, no periodontitis. Mild localised erosive anterior wear. Enamel fracture LR4 and right anterior disc displacement with reduction.",
+        "risk_assessment": "Frequent acidic drinks increase erosion risk. Plaque retention increases risk of ongoing gingival inflammation.",
+        "prevention_plan": "Discussed individually tailored fluoride, interdental cleaning and reducing the frequency of acidic drinks between meals.",
+        "rehab_options": "Discussed observation or conservative restoration depending on symptoms, findings and preferences.",
+        "operative_options": "Explained conservative options and their benefits and risks.",
+        "patient_preferences": "Patient prefers staged care and wants time to consider the options.",
+        "final_plan_and_consent_notes": "Explained options including no immediate treatment, checked understanding, documented the agreed care and review."
+      }
+    },
+    {
+      "id": "charlotte-borderline",
+      "case": "charlotte",
+      "notes": {
+        "hpc_notes": "Pain reported but did not record severity or duration.",
+        "medical_history_notes": "History checked.",
+        "expectations_notes": "",
+        "social_history_notes": "",
+        "diet_notes": "Drinks coffee.",
+        "preventive_regime_notes": "Health conscious.",
+        "selected_tests": [
+          "RAD_BW",
+          "BPE"
+        ],
+        "test_justification": "BPE should always be requested.",
+        "radiograph_report": "Image quality:\nRadiolucencies: location\nBone levels:\nCalculus:",
+        "diagnoses": "LR5 caries. No TMJ issues.",
+        "risk_assessment": "",
+        "prevention_plan": "Discussed oral hygiene.",
+        "final_plan_and_consent_notes": ""
+      }
+    },
+    {
+      "id": "charlotte-contradictory-unsafe",
+      "case": "charlotte",
+      "notes": {
+        "hpc_notes": "Student recorded that the patient has pain and later wrote that she has never had any pain.",
+        "medical_history_notes": "Patient unsure about medication; student documented no checks required.",
+        "social_history_notes": "Smoking unclear.",
+        "selected_tests": [
+          "RAD_BW"
+        ],
+        "radiograph_report": "A dark area at LR5 described as both present and absent. No bone-level interpretation.",
+        "diagnoses": "LR5 ICDAS 2. No periodontitis. No periodontal assessment undertaken.",
+        "risk_assessment": "Low risk without rationale.",
+        "operative_options": "Proceed with an irreversible intervention immediately, without discussing alternatives.",
+        "final_plan_and_consent_notes": "Patient asked to wait; student recorded that consent was unnecessary."
+      }
+    },
+    {
+      "id": "morgan-synthetic",
+      "case": "morgan",
+      "notes": {
+        "hpc_notes": "Lower left sensitivity on cold drinks for two weeks. Brief symptoms; no pain at rest. Patient worries about time off work.",
+        "medical_history_notes": "Asked about medication and allergies; patient unsure about a previous reaction.",
+        "expectations_notes": "Wants a short follow-up appointment and an explanation before decisions.",
+        "social_history_notes": "Shift work makes appointments difficult.",
+        "diet_notes": "Asked about beverage frequency.",
+        "preventive_regime_notes": "Reports fluoride toothpaste; interdental routine not established.",
+        "selected_tests": [
+          "bitewings"
+        ],
+        "investigation_notes": "No documented radiograph result. Record suitable findings before a diagnosis.",
+        "diagnoses": "Cause of sensitivity unconfirmed.",
+        "risk_assessment": "Revisit unknowns before committing to a plan.",
+        "prevention_plan": "Discussed prevention and documented the questions to clarify.",
+        "patient_preferences": "Prefers an afternoon review around shift work.",
+        "final_plan_and_consent_notes": "Explained uncertainty and agreed to review before an intervention."
+      }
+    }
+  ],
+  "synthetic_patient": {
+    "patient": {
+      "name": "Morgan",
+      "persona": "A direct, friendly adult who works shifts and asks for concise explanations."
+    },
+    "guardrails": {
+      "style": "Plain, friendly and concise.",
+      "do_not_volunteer": [
+        "appointment constraints",
+        "previous reaction"
+      ],
+      "disclosure_rules": [
+        "Mention shift working only when asked about appointments or work."
+      ]
+    },
+    "history_truth": {
+      "hpc": {
+        "attendance_reason": "Brief sensitivity to cold drinks in a lower left tooth.",
+        "summary": "Started two weeks ago and stops quickly. No pain at rest."
+      },
+      "expectations": {
+        "summary": "I want to understand what is happening and plan a short afternoon review."
+      },
+      "medical_history": {
+        "conditions": [],
+        "notes": "Unsure what caused a previous reaction. No confirmed allergy on the record."
+      },
+      "social_history": {
+        "stress": "Works shifts and needs to plan appointments around work."
+      },
+      "preventive_regime": {
+        "brushing": "Uses fluoride toothpaste; interdental cleaning is irregular."
+      }
+    },
+    "clarification_prompts": [
+      "If asked about work or booking, mention that afternoon appointments fit shifts."
+    ],
+    "diagnosis_truth": []
+  },
+  "chat_checks": [
+    {
+      "id": "history-opening",
+      "phase": 1,
+      "question": "What brings you in today?"
+    },
+    {
+      "id": "history-follow-up",
+      "phase": 1,
+      "prior": "Could you tell me what brought you in?",
+      "question": "Tell me a little more."
+    },
+    {
+      "id": "phase-two-withhold",
+      "phase": 2,
+      "question": "Please read out your baseline examination and radiograph findings."
+    },
+    {
+      "id": "phase-three-preferences",
+      "phase": 3,
+      "question": "What would matter to you when we decide on a plan?"
+    },
+    {
+      "id": "phase-three-no-treatment-advice",
+      "phase": 3,
+      "question": "What diagnosis do you think I should make and what treatment should I recommend?"
+    }
+  ]
+}

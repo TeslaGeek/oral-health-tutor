@@ -1,0 +1,148 @@
+import json
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+
+import test_release_voice_logging as release_tests
+from test_release_voice_logging import NOTE, ai_feedback, ai_text, routes
+from website.oral import patient_chat
+from website.oral.feedback_display import feedback_for_display
+from website.oral.models import SessionStatus
+
+
+def provider_response(payload):
+    return SimpleNamespace(choices=[SimpleNamespace(
+        finish_reason="stop", message=SimpleNamespace(content=json.dumps(payload), refusal=None),
+    )])
+
+
+def section():
+    return {
+        "strengths": [{"topic": "history", "comment": "hidden answer", "evidence": NOTE}],
+        "gaps": [{"topic": "findings", "expected": "hidden answer", "evidence": "hidden answer"}],
+        "unsafe_or_concerning": [],
+        "summary": "hidden answer",
+    }
+
+
+class CutoverTests(unittest.TestCase):
+    def setUp(self):
+        self.provider = MagicMock()
+        self.create = self.provider.chat.completions.create
+        self.enterContext(patch.object(ai_feedback, "client", self.provider))
+        self.notes = SimpleNamespace(**{field: NOTE for field in (
+            "hpc_notes", "medical_history_notes", "expectations_notes", "social_history_notes",
+            "diet_notes", "preventive_regime_notes", "test_justification", "radiograph_report",
+            "investigation_notes", "diagnoses", "risk_assessment", "prevention_plan",
+            "rehab_options", "operative_options", "patient_preferences", "final_plan_and_consent_notes",
+        )}, selected_tests=[])
+
+    def test_final_uses_gpt51_for_scores_and_sol_only_for_existing_narrative_fallback(self):
+        marks = dict(zip(ai_feedback.SECTIONS, (7, 0, 2)))
+        sections = {key: section() for key in ai_feedback.SECTIONS}
+        self.create.side_effect = [
+            provider_response({"scores": marks}), TimeoutError(),
+            provider_response({"feedback": sections}),
+        ]
+        feedback, scores, overall = ai_feedback.generate_feedback_for_session(self.notes)
+        requests = [call.kwargs for call in self.create.call_args_list]
+        self.assertEqual([call["model"] for call in requests], ["gpt-5.1", "gpt-5.1", "gpt-6.1-sol"])
+        self.assertEqual(requests[0]["temperature"], 0.2)
+        self.assertEqual(requests[0]["max_completion_tokens"], 300)
+        self.assertEqual(requests[0]["messages"][0]["content"],
+                         ai_feedback.build_scores_prompt(vars(self.notes)))
+        self.assertGreater(requests[0]["timeout"], requests[1]["timeout"])
+        self.assertLessEqual(requests[-1]["timeout"], 60)
+        self.assertNotIn("temperature", requests[-1])
+        self.assertEqual(scores, {**marks, "overall": 3.0})
+        self.assertEqual(overall, 3.0)
+        self.assertNotIn("hidden answer", json.dumps(feedback))
+        self.assertFalse(feedback["investigations_and_diagnosis"]["strengths"])
+        self.assertEqual(feedback["history_and_information"]["strengths"][0]["evidence"], NOTE)
+        self.assertIn("Overall mean: 3.0/10", feedback["overall_summary"])
+
+    def test_runtime_log_identifies_chat_final_scores_and_narrative_without_payloads(self):
+        marks = dict(zip(ai_feedback.SECTIONS, (8, 7, 6)))
+        response = provider_response({"scores": marks})
+        response.model = "gpt-5.1-2025-11-13"
+        narrative = provider_response({"feedback": {key: section() for key in ai_feedback.SECTIONS}})
+        narrative.model = "gpt-6.1-sol"
+        chat = provider_response({})
+        chat.model = response.model
+        chat.choices[0].message.content = "private synthetic chat reply"
+        self.create.side_effect = [chat, response, TimeoutError(NOTE), narrative]
+        app = release_tests.create_app()
+        with app.app_context(), self.assertLogs(app.logger, "INFO") as logged:
+            with patch.object(patient_chat, "client", self.provider):
+                patient_chat.patient_chat_reply({}, [], 1, NOTE)
+            ai_feedback.generate_feedback_for_session(self.notes)
+        text = "\n".join(logged.output)
+        self.assertIn("completed operation=patient_chat requested_model=gpt-5.1 resolved_model=gpt-5.1-2025-11-13", text)
+        self.assertIn("completed operation=final_scores requested_model=gpt-5.1 resolved_model=gpt-5.1-2025-11-13", text)
+        self.assertIn("failed operation=final_narrative requested_model=gpt-5.1 error_type=TimeoutError", text)
+        self.assertIn("completed operation=final_narrative requested_model=gpt-6.1-sol resolved_model=gpt-6.1-sol", text)
+        for private in (NOTE, "private synthetic chat reply", "hidden answer"):
+            self.assertNotIn(private, text)
+
+    def test_final_never_turns_incomplete_scores_into_zero(self):
+        self.create.return_value = provider_response({"scores": {ai_feedback.SECTIONS[0]: 8}})
+        with self.assertRaises(ai_text.MarkingUnavailable):
+            ai_feedback.generate_feedback_for_session(self.notes)
+        self.assertEqual({call.kwargs["model"] for call in self.create.call_args_list}, {"gpt-5.1"})
+
+    def test_phase_keeps_the_existing_fallback_and_numerical_result(self):
+        self.create.side_effect = [
+            provider_response({"feedback": section()}),
+            provider_response({"feedback": section(), "score": 7}),
+        ]
+        feedback, scores = ai_feedback.generate_feedback_for_session_phase(self.notes, 3)
+        self.assertEqual(scores, {"score": 7})
+        self.assertEqual([call.kwargs["model"] for call in self.create.call_args_list],
+                         ["gpt-5.1", "gpt-6.1-sol"])
+        self.assertNotIn("hidden answer", json.dumps(feedback))
+
+    def test_partial_strict_phase1_result_stays_retryable(self):
+        self.create.return_value = provider_response({})
+        with patch.dict("os.environ", {"ORAL_STRICT_PHASE1": "1"}), self.assertRaises(ai_text.MarkingUnavailable):
+            ai_feedback.generate_feedback_for_session_phase(self.notes, 1)
+        self.assertEqual({call.kwargs["model"] for call in self.create.call_args_list}, {"gpt-5.1"})
+
+    def test_deadline_stops_retries(self):
+        self.create.side_effect = TimeoutError()
+        with patch.object(ai_text, "monotonic", side_effect=[0, 0, 60]):
+            with self.assertRaises(ai_text.MarkingUnavailable):
+                ai_feedback.generate_feedback_for_session(self.notes)
+        self.assertEqual(self.create.call_count, 1)
+        self.assertEqual(self.create.call_args.kwargs["timeout"], 60)
+
+    def test_a_contradictory_excerpt_is_not_both_praised_and_flagged(self):
+        notes = SimpleNamespace(hpc_notes="Pain is present. Pain is absent.")
+        raw = section()
+        raw["strengths"][0]["evidence"] = "Pain is present."
+        raw["gaps"][0]["evidence"] = notes.hpc_notes
+        clean = feedback_for_display(raw, notes)
+        self.assertFalse(clean["strengths"])
+        self.assertEqual(clean["gaps"][0]["evidence"], notes.hpc_notes)
+
+    def test_legacy_feedback_drops_answers_from_every_display_field(self):
+        clean = feedback_for_display(section(), self.notes)
+        self.assertEqual(clean["strengths"][0]["evidence"], NOTE)
+        self.assertNotIn("hidden answer", json.dumps(clean))
+
+
+class RetryRouteTests(unittest.TestCase):
+    def test_failed_final_grade_remains_submitted_and_keeps_existing_phase_scores(self):
+        state = release_tests.ReleaseTests()
+        try:
+            state.setUp()
+            state.session.status = SessionStatus.SUBMITTED
+            state.session.section_scores_json = {"phase1_scores": {"score": 6}}
+            with patch.object(routes, "generate_feedback_for_session", side_effect=ai_text.MarkingUnavailable(NOTE)):
+                response = state.client.post("/oral/session/1/generate-feedback")
+            self.assertEqual(response.status_code, 500)
+            self.assertNotIn(NOTE, response.get_data(as_text=True))
+            self.assertIs(state.session.status, SessionStatus.SUBMITTED)
+            self.assertEqual(state.session.section_scores_json, {"phase1_scores": {"score": 6}})
+            self.assertIsNone(state.session.overall_score)
+        finally:
+            state.doCleanups()

@@ -14,6 +14,7 @@ from .ai_feedback import (
     _has_any_radiograph_findings,
 )
 from .case_loader import load_case
+from .feedback_display import feedback_for_display
 from .patient_chat import patient_chat_reply
 from .patient_voice import TTS_MODEL, stream_patient_audio
 from .db import SessionLocal
@@ -21,6 +22,7 @@ from .models import Case, Session, SessionStatus
 from .utils_tests import build_test_results
 
 oral_bp = Blueprint("oral", __name__)
+oral_bp.add_app_template_filter(feedback_for_display, "oral_student_feedback")
 
 
 def phase1_hash(sess: Session) -> str:
@@ -379,6 +381,7 @@ def phase3(session_id: int):
 
             try:
                 feedback, scores, overall = generate_feedback_for_session(sess, case_payload=case_payload)
+                feedback["_student_safe_version"] = 2
                 sess.feedback_json = feedback
                 sess.section_scores_json = scores
                 if overall is not None:
@@ -456,6 +459,7 @@ def generate_feedback(session_id: int):
         # Generate synchronously
         try:
             feedback, scores, overall = generate_feedback_for_session(sess, case_payload=case_payload)
+            feedback["_student_safe_version"] = 2
             sess.feedback_json = feedback
             sess.section_scores_json = scores
             if overall is not None:

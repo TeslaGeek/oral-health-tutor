@@ -3,8 +3,9 @@ import re
 
 from openai import OpenAI
 
+from .ai_text import CHAT_MODEL, log_text_completed, log_text_request
+
 client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-CHAT_MODEL = os.getenv("OPENAI_CHAT_MODEL", os.getenv("OPENAI_MODEL", "gpt-4o-mini"))
 PATIENT_TONE = os.getenv("ORAL_PATIENT_TONE", "a Scottish female patient in her late 30s")
 PATIENT_PRONUNCIATION = os.getenv("ORAL_PATIENT_PRONUNCIATION", "Scottish")
 
@@ -158,6 +159,7 @@ def patient_chat_reply(case_payload: dict, chat_log: list, phase: int, user_mess
 
     messages.append({"role": "user", "content": user_message})
 
+    log_text_request("patient_chat", CHAT_MODEL)
     resp = client.chat.completions.create(
         model=CHAT_MODEL,
         messages=messages,
@@ -166,4 +168,5 @@ def patient_chat_reply(case_payload: dict, chat_log: list, phase: int, user_mess
     )
 
     out = (resp.choices[0].message.content or "").strip()
+    log_text_completed("patient_chat", CHAT_MODEL, resp)
     return sanitize_patient_text(out)
