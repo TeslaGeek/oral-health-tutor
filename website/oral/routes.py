@@ -381,7 +381,7 @@ def phase3(session_id: int):
 
             try:
                 feedback, scores, overall = generate_feedback_for_session(sess, case_payload=case_payload)
-                feedback["_student_safe_version"] = 2
+                feedback["_student_safe_version"] = 3
                 sess.feedback_json = feedback
                 sess.section_scores_json = scores
                 if overall is not None:
@@ -453,13 +453,13 @@ def generate_feedback(session_id: int):
 
         # If already marked with feedback, return it
         if sess.status == SessionStatus.MARKED and sess.feedback_json:
-            html = render_template("oral/_feedback_block.html", session=sess)
+            html = render_template("oral/_feedback_block.html", session=sess, case_payload=case_payload)
             return jsonify({"ok": True, "status": "marked", "feedback_html": html}), 200
 
         # Generate synchronously
         try:
             feedback, scores, overall = generate_feedback_for_session(sess, case_payload=case_payload)
-            feedback["_student_safe_version"] = 2
+            feedback["_student_safe_version"] = 3
             sess.feedback_json = feedback
             sess.section_scores_json = scores
             if overall is not None:
@@ -467,7 +467,7 @@ def generate_feedback(session_id: int):
             sess.status = SessionStatus.MARKED
             db.commit()
 
-            html = render_template("oral/_feedback_block.html", session=sess)
+            html = render_template("oral/_feedback_block.html", session=sess, case_payload=case_payload)
             return jsonify({"ok": True, "status": "marked", "feedback_html": html}), 200
         except Exception as exc:
             current_app.logger.warning("Final feedback failed error_type=%s", type(exc).__name__)
@@ -565,6 +565,7 @@ def phase_feedback(session_id: int, phase: int):
                         html = render_template(
                             "oral/_phase_feedback_block.html",
                             session=sess,
+                            case_payload=case_payload,
                             phase=phase,
                             feedback_key=feedback_key,
                             score_key=score_key,
@@ -577,6 +578,7 @@ def phase_feedback(session_id: int, phase: int):
                     html = render_template(
                         "oral/_phase_feedback_block.html",
                         session=sess,
+                        case_payload=case_payload,
                         phase=phase,
                         feedback_key=feedback_key,
                         score_key=score_key,
@@ -595,7 +597,7 @@ def phase_feedback(session_id: int, phase: int):
                 and not (phase_feedback_data.get("gaps") or [])
                 and not (phase_feedback_data.get("unsafe_or_concerning") or [])
             )
-            if is_empty:
+            if is_empty and phase_feedback_data.get("_student_safe_version") != 3:
                 return jsonify({
                     "ok": False,
                     "error": "AI feedback failed (empty response). Check server logs for the OpenAI error."
@@ -635,6 +637,7 @@ def phase_feedback(session_id: int, phase: int):
             html = render_template(
                 "oral/_phase_feedback_block.html",
                 session=sess,
+                case_payload=case_payload,
                 phase=phase,
                 feedback_key=feedback_key,
                 score_key=score_key,
